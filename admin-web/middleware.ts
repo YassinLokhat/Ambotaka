@@ -8,4 +8,4 @@ export function middleware(req: NextRequest) {
   if (!req.cookies.get('rp_refresh')) return NextResponse.redirect(new URL('/login', req.url));
   return NextResponse.next();
 }
-export const config = { matcher: ['/((?!login|api|_next|favicon.ico).*)'] };
+export const config = { matcher: ['/((?!login|api|_next|favicon.ico|maplibre-gl-worker).*)'] };
