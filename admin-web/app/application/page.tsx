@@ -121,6 +121,7 @@ export default function ApplicationPage() {
   const [apiOnline, setApiOnline] = useState(false);
   const [apiChecking, setApiChecking] = useState(true);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
   const [navigationActive, setNavigationActive] = useState(false);
   const [navigationStartedAt, setNavigationStartedAt] = useState<number | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
@@ -197,11 +198,13 @@ export default function ApplicationPage() {
   useEffect(() => {
     if (query.trim().length < 2 || !installationId || destination?.name === query.trim()) {
       setSuggestions([]);
+      setSearchError('');
       return;
     }
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       setSearching(true);
+      setSearchError('');
       try {
         const result = await apiRequest<{ places: Place[] }>(
           `places/search?q=${encodeURIComponent(query.trim())}&lat=${origin.lat}&lon=${origin.lon}`,
@@ -215,6 +218,7 @@ export default function ApplicationPage() {
         if (!cancelled) {
           const needle = query.trim().toLocaleLowerCase('fr');
           setSuggestions(DEMO_PLACES.filter((place) => `${place.name} ${place.address}`.toLocaleLowerCase('fr').includes(needle)));
+          setSearchError('Recherche en ligne indisponible ; seules les destinations de démonstration sont proposées.');
           setApiOnline(false);
         }
       } finally {
@@ -456,6 +460,7 @@ export default function ApplicationPage() {
                       ))}
                     </div>
                   )}
+                  {searchError && <p className={styles.searchNotice} role="status">{searchError}</p>}
 
                   {destination && (
                     <section className={styles.routeSection}>
