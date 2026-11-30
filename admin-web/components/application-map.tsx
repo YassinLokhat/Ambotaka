@@ -41,7 +41,6 @@ type FeatureCollection = {
 
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
 const MAP_STYLE = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? 'https://tiles.openfreemap.org/styles/liberty';
-const MAP_WORKER_URL = new URL('../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).toString();
 
 function geoJsonSource(map: MapLibreMap, id: string) {
   return map.getSource(id) as GeoJSONSource | undefined;
@@ -59,7 +58,7 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
 
   useEffect(() => {
     if (!containerRef.current) return;
-    setWorkerUrl(MAP_WORKER_URL);
+    setWorkerUrl('/maplibre-gl-worker.mjs');
     const map = new MapLibreMap({
       container: containerRef.current,
       style: MAP_STYLE,

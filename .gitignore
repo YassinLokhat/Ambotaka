@@ -8,6 +8,7 @@
 
 # Build output and test coverage
 /admin-web/out/
+/admin-web/public/maplibre-gl-worker.mjs
 /backend/dist/
 coverage/
 *.tsbuildinfo

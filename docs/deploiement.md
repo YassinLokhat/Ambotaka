@@ -18,15 +18,15 @@ Ce document liste **ce qui reste à faire hors du code**. Les éléments marqué
 
 ### Déployer sur Render sans Docker
 
-Le Blueprint [`render.yaml`](../render.yaml) déclare l'API NestJS en runtime Node natif, Render Postgres et Render Key Value (compatible Redis/Valkey). Il n'utilise ni le Dockerfile du backend ni `docker-compose.yml`.
+Le Blueprint [`render.yaml`](../render.yaml) déclare l'API NestJS et la console Next.js en runtime Node natif, Render Postgres et Render Key Value (compatible Redis/Valkey). Il n'utilise ni le Dockerfile du backend ni `docker-compose.yml`.
 
 1. Dans Render, choisir **New > Blueprint** (pas **New > Web Service**), connecter le dépôt GitHub `YassinLokhat/Ambotaka`, sélectionner la branche `dev` et le Blueprint `/render.yaml` à la racine.
 2. Si un service `roadpulse-api` a déjà été créé manuellement (Docker ou Node), ne crée pas un second service sans vérifier le plan de synchronisation Blueprint. Il doit utiliser le runtime Node et raccorder `roadpulse-db` et `roadpulse-redis`. Arrête-toi si Render propose de supprimer une base ou un stockage dont tu veux garder les données. Ne supprime jamais Postgres avant une sauvegarde vérifiée.
-3. Le Blueprint choisit les plans `free` pour l'API, Postgres et Key Value dans la région Singapore. Ils conviennent à un essai, pas à une production durable : l'API s'endort après inactivité, la base expire après 30 jours et les données Key Value ne sont pas persistées.
+3. Le Blueprint choisit les plans `free` pour l'API, la console, Postgres et Key Value dans la région Singapore. Ils conviennent à un essai, pas à une production durable : les services web s'endorment après inactivité, la base expire après 30 jours et les données Key Value ne sont pas persistées.
 4. Lors de la première synchronisation, saisir `MAP_API_KEY`, `ADMIN_BOOTSTRAP_USERNAME` et `ADMIN_BOOTSTRAP_PASSWORD` comme secrets/variables privés dans Render. Choisir un identifiant conforme (3–32 caractères : a-z, 0-9, `.`, `_`, `-`) et un mot de passe fort d'au moins 12 caractères. `JWT_SECRET` et `METRICS_TOKEN` sont générés par Render. Ne mets jamais ces valeurs ni la clé TomTom serveur dans GitHub.
 5. Le build attendu exécute `npm ci --include=dev && npm run build && npm prune --omit=dev`. Au démarrage, `npm run migrate && npm run start` applique les migrations avant l'API. Cette commande est utilisée car Render Free ne propose pas `preDeployCommand`; les migrations sont versionnées et les migrations déjà appliquées sont ignorées au redémarrage. Les logs ne doivent pas montrer `load build definition from Dockerfile`. `/api/v1/health` renvoie 200 uniquement lorsque Postgres **et** Redis répondent. La migration active PostGIS, pris en charge par Render Postgres.
 6. Après les migrations au démarrage, l'API crée automatiquement le compte configuré en `SUPER_ADMIN` uniquement si aucun administrateur n'existe. Se connecter à la console avec ces identifiants, puis retirer `ADMIN_BOOTSTRAP_USERNAME` et `ADMIN_BOOTSTRAP_PASSWORD` de l'environnement Render et redéployer. L'amorçage ne modifie jamais un compte existant ; sans ces variables, la création manuelle reste disponible avec `node backend/scripts/create-admin.js`.
-7. Utiliser l'URL `https://roadpulse-api.onrender.com/api/v1` comme `EXPO_PUBLIC_API_URL` dans les profils EAS. Pour héberger aussi `admin-web`, définir son `BACKEND_URL` sur cette URL avec `/api/v1`.
+7. Utiliser l'URL `https://roadpulse-api.onrender.com/api/v1` comme `EXPO_PUBLIC_API_URL` dans les profils EAS. Le Blueprint configure automatiquement `BACKEND_URL` de la console avec cette même URL.
 
 **Diagnostic du déploiement précédent :** les premiers logs `load build definition from Dockerfile` et `node:20-alpine` venaient d'un Web Service Docker manuel. Les logs suivants en Node échouaient sur `nest: not found`, car `npm run build` était lancé sans `npm ci --include=dev`. Le `ECONNREFUSED localhost:5432` venait de l'absence de `DATABASE_URL`. En production, Nest et les scripts échouent maintenant avec un message explicite si une variable requise manque, au lieu d'utiliser localhost.
 
@@ -40,7 +40,17 @@ Le mode gratuit est uniquement destiné aux essais : ne stocke pas de données i
 - [ ] Sauvegardes : planifier `infrastructure/scripts/backup.sh` (cron), **chiffrer et copier hors serveur**, et **tester la restauration** (`restore.sh`) sur une base vide au moins une fois avant le pilote. Aller-retour validé en local (6 migrations, données et PostGIS restaurés à l'identique).
 - [ ] Supervision : protéger `/api/v1/metrics` avec `METRICS_TOKEN` (fourni par Render) et configurer un collecteur Prometheus externe si nécessaire ; aucun service Prometheus/Grafana n'est créé par le Blueprint.
 
-## 3. Console d'administration (`admin-web`)
+## 3. Console d'administration (`admin-web`) sur Render
+
+Le service `roadpulse-admin-web` est inclus dans le Blueprint [`render.yaml`](../render.yaml) : il utilise `admin-web` comme répertoire racine, Node, `npm ci --include=dev && npm run build` et `npm run start`. Le script de démarrage écoute le port `PORT` fourni par Render.
+
+1. Connectez le dépôt GitHub `YassinLokhat/Ambotaka` dans Render, puis créez ou synchronisez le Blueprint à la racine (`render.yaml`) sur la branche `dev`.
+2. Vérifiez le plan de synchronisation avant de l'appliquer si l'API ou la base existent déjà : ne confirmez aucune suppression de service ou de base contenant des données à conserver.
+3. Après la création du service `roadpulse-api`, vérifiez que `BACKEND_URL` dans `roadpulse-admin-web` est `https://roadpulse-api.onrender.com/api/v1`. Si Render attribue un autre domaine à l'API, mettez à jour cette variable avec son URL HTTPS publique, terminée par `/api/v1`, puis redéployez la console.
+4. Attendez la fin des deux déploiements, puis ouvrez l'URL publique Render de `roadpulse-admin-web`. Vérifiez que `/login` s'affiche et que la connexion fonctionne. Si l'API est inaccessible, contrôlez `BACKEND_URL` et les logs des deux services.
+5. Un domaine personnalisé peut être associé au service web dans Render. HTTPS est requis en production pour les cookies `Secure`.
+
+`BACKEND_URL` est utilisée uniquement par le serveur Next.js : ne la nommez pas `NEXT_PUBLIC_BACKEND_URL`. Les jetons restent dans les cookies `httpOnly` de la console. Les requêtes vers l'API passent par le relais serveur Next.js, donc aucun réglage CORS du navigateur n'est requis pour ce flux. Avec les plans gratuits, l'API et la console peuvent s'endormir après inactivité ; la première requête peut être lente.
 
 - [ ] `BACKEND_URL` vers l'API ; la servir en **HTTPS** (cookies `Secure` en production) ; la restreindre par réseau/VPN si possible.
 - [ ] Changer tout mot de passe d'amorçage ; créer des comptes nominatifs ; limiter `SUPER_ADMIN`.
@@ -68,6 +78,6 @@ Le mode gratuit est uniquement destiné aux essais : ne stocke pas de données i
 - Aucun essai sur téléphone ou émulateur (build natif, GPS arrière-plan, notifications, rendu de la carte).
 - Aucun appel réel à TomTom (formats lus dans la documentation, testés avec des réponses simulées) : le script ci-dessus est fait pour combler ce manque.
 - Pas de test de charge, pas d'audit de sécurité externe, pas de test d'intrusion.
-- Le Blueprint Render déploie l'API depuis `dev` ; la console `admin-web` et l'application Android ne sont pas incluses dans ce déploiement.
+- Le Blueprint Render déploie l'API et la console depuis `dev` ; l'application Android n'est pas incluse dans ce déploiement.
 - Les alertes techniques sont visibles dans la console uniquement (pas de courriel/SMS).
 - Pas de suivi GPS garanti en arrière-plan (limites Android) ; navigation hors ligne non disponible (cartes hors ligne non validées).
