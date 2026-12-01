@@ -1,5 +1,6 @@
 # Dependencies
 **/node_modules/
+*.osm.pbf
 
 # Environment files (keep templates versionable)
 .env

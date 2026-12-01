@@ -2,7 +2,9 @@
 // Lot 0 (spec §6.6) : vérifie avec VOTRE clé TomTom ce qui fonctionne réellement à Antananarivo.
 // Usage : MAP_API_KEY=xxxx node scripts/tomtom-check.js
 // (TOMTOM_BASE_URL permet de viser un serveur de test ; par défaut https://api.tomtom.com)
-const KEY = process.env.MAP_API_KEY || process.argv[2];
+const fs = require('fs');
+const path = require('path');
+const KEY = process.env.MAP_API_KEY || process.env.TOMTOM_MAP_KEY || process.argv[2];
 const BASE = process.env.TOMTOM_BASE_URL || 'https://api.tomtom.com';
 if (!KEY) { console.error('Clé manquante : MAP_API_KEY=… node scripts/tomtom-check.js'); process.exit(2); }
 
@@ -64,6 +66,7 @@ async function route(from, to, traffic) {
 async function routing() {
   h('3. Itinéraires et trafic (Routing Orbis v3)');
   const verdicts = [];
+  const routeFeatures = [];
   for (const [from, to] of TRIPS) {
     console.log(`\n  ${from} → ${to}`);
     try {
@@ -75,6 +78,26 @@ async function routing() {
       const rh = hist.body.routes[0], rl = live.body.routes[0];
       ok(`${(rh.summary.lengthInMeters / 1000).toFixed(1)} km · ${Math.round(rh.summary.travelDurationInSeconds / 60)} min (historique) · ${hist.ms} ms`);
       info(`${hist.body.routes.length} itinéraire(s) dont alternatives ; ${(rh.instructions || []).length} instruction(s) de guidage${rh.instructions?.[0] ? ` — 1re : « ${rh.instructions[0].message} »` : ''}`);
+      for (const [index, route] of (hist.body.routes || []).entries()) {
+        const coordinates = [];
+        for (const leg of route.legs || []) {
+          const points = leg.path?.coordinates || [];
+          coordinates.push(...(coordinates.length ? points.slice(1) : points));
+        }
+        if (coordinates.length >= 2) {
+          routeFeatures.push({
+            type: 'Feature',
+            properties: {
+              trip: `${from} -> ${to}`,
+              routeIndex: index,
+              distanceMeters: route.summary?.lengthInMeters,
+              durationSeconds: route.summary?.travelDurationInSeconds,
+              instructions: route.instructions?.length || 0,
+            },
+            geometry: { type: 'LineString', coordinates },
+          });
+        }
+      }
       if (!rh.instructions?.length) ko(`${from}→${to} : aucune instruction de guidage reçue`);
       const dl = rl.summary.trafficDelayDurationInSeconds ?? 0, dd = rl.summary.travelDurationInSeconds - rh.summary.travelDurationInSeconds;
       info(`trafic « live » : retard ${dl} s, écart de durée vs historique ${dd} s`);
@@ -88,6 +111,9 @@ async function routing() {
       ? '  Des écarts live/historique existent : à vérifier sur le terrain avant d’activer MAP_TRAFFIC_VALIDATED=true.'
       : '  Aucun écart live/historique : aucune preuve de trafic temps réel. Garder MAP_TRAFFIC_VALIDATED=false (durée « de référence »).');
   }
+  const outFile = path.resolve(__dirname, '..', 'lot0-tomtom-routes.geojson');
+  fs.writeFileSync(outFile, JSON.stringify({ type: 'FeatureCollection', features: routeFeatures }, null, 2));
+  info(`GeoJSON des itinéraires exporté : ${outFile}`);
 }
 
 (async () => {

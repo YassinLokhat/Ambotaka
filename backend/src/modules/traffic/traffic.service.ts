@@ -84,17 +84,18 @@ export class TrafficService implements OnModuleInit {
       `SELECT * FROM (
          SELECT DISTINCT ON (t.segment_id, t.direction)
            t.segment_id, t.direction, s.name, ST_AsGeoJSON(s.geom)::json AS geometry,
-           t.mean_speed_kph, t.sample_count, t.confidence, t.state, t.source, t.window_end, t.computed_at, t.valid_until
+           t.mean_speed_kph, t.sample_count, t.confidence, t.state, t.source, t.simulated,
+           t.window_end, t.computed_at, t.valid_until
          FROM traffic_statistics t JOIN road_segments s ON s.id = t.segment_id
          WHERE t.valid_until > now()
            AND ST_DWithin(s.geom::geography, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $3)
-         ORDER BY t.segment_id, t.direction, t.window_start DESC) x`, [lat, lon, radius]);
+         ORDER BY t.segment_id, t.direction, t.simulated ASC, t.window_start DESC) x`, [lat, lon, radius]);
     return {
       status: rows.length ? 'OK' : 'DONNEES_INSUFFISANTES', // jamais « fluide » par défaut
       segments: rows.map((r) => ({
         segmentId: r.segment_id, direction: r.direction, name: r.name, geometry: r.geometry,
         state: r.state, meanSpeedKph: Math.round(r.mean_speed_kph), sampleCount: r.sample_count,
-        confidence: r.confidence, source: r.source,
+        confidence: r.confidence, source: r.source, simulated: r.simulated,
         observedAt: r.window_end, computedAt: r.computed_at, validUntil: r.valid_until,
       })),
     };

@@ -18,9 +18,12 @@ export async function finalize(s: SessionRecord): Promise<SessionRecord> {
 }
 
 /** NAV-008 : la session n'existe qu'à partir de cet appel explicite (bouton Démarrer). */
-export async function startNavigation(route: RouteOption, destination: Destination): Promise<SessionRecord> {
+export async function startNavigation(route: RouteOption, destination: Destination, replaceActive = false): Promise<SessionRecord> {
   const previous = await loadActiveSession();
-  if (previous) await finalize(finish(previous, 'ANNULEE', Date.now())); // remplacée volontairement
+  if (previous) {
+    if (!replaceActive) throw new Error('ACTIVE_SESSION_EXISTS');
+    await finalize(finish(previous, 'TERMINEE', Date.now()));
+  }
   const s = startSession(newId(), {
     id: route.id, distanceMeters: route.distanceMeters, durationSeconds: route.durationSeconds,
     coordinates: route.geometry.coordinates, steps: route.steps ?? [],

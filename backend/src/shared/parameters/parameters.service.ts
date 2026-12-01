@@ -8,14 +8,17 @@ export const PARAM_DEFAULTS = {
   'traffic.matchMaxDistanceMeters': 25, 'traffic.maxAccuracyMeters': 30, 'traffic.maxSpeedMps': 45,
   'traffic.maxObservationAgeSeconds': 600, 'traffic.windowMinutes': 5, 'traffic.minContributors': 3,
   'traffic.minSamples': 6, 'traffic.validityMinutes': 15, 'traffic.fullContributors': 8, 'traffic.fullSamples': 40,
-  'reco.ttlSeconds': 120, 'reco.minGainSeconds': 120, 'reco.minGainRatio': 0.1, 'reco.minConfidence': 0.5,
-  'reco.minRouteMatch': 0.8, 'reco.matchToleranceMeters': 40, 'reco.minTrafficConfidence': 0.3,
+  'reco.ttlSeconds': 360, 'reco.minGainSeconds': 300, 'reco.minGainRatio': 0, 'reco.minConfidence': 0.5,
+  'reco.minRouteMatch': 0.8, 'reco.matchToleranceMeters': 40,   'reco.minTrafficConfidence': 0.6,
   'reco.minIncidentConfidence': 0.5, 'reco.penalty.ACCIDENT': 600, 'reco.penalty.EMBOUTEILLAGE': 420,
   'reco.penalty.ROUTE_BLOQUEE': 1800, 'reco.penalty.TRAVAUX': 240, 'reco.penalty.DANGER': 60, 'reco.penalty.AUTRE': 0,
   'reco.ignoreCooldownSeconds': 600, 'reco.minIntervalSeconds': 30, 'reco.retentionHours': 24,
   'monitor.redisEnabled': 0, 'monitor.errorRate': 0.05, 'monitor.latencyP95Ms': 2000, 'monitor.minRequests': 20,
   'monitor.aggregationStaleMinutes': 10, 'monitor.deletionStuckHours': 1, 'monitor.metricsRetentionDays': 14,
   'traffic.fluidRatio': 0.7, 'traffic.slowRatio': 0.4, 'traffic.rawRetentionHours': 24, 'traffic.statsRetentionDays': 30,
+  'simulation.enabled': 0, 'simulation.allowProduction': 0, 'simulation.tickSeconds': 60,
+  'simulation.validityMinutes': 15, 'simulation.maxSegments': 500, 'simulation.confidence': 0.85,
+  'reco.incidentsEnabled': 0, 'reco.recalcSeconds': 300,
 };
 export type AppParams = typeof PARAM_DEFAULTS;
 export type IncidentParams = AppParams; // alias historique

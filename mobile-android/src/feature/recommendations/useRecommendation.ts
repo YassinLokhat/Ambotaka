@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert } from 'react-native';
+import { router } from 'expo-router';
 import { api, ApiError, Recommendation } from '../../core/api';
 import { Guidance, remainingCoordinates } from '../navigation/session/geometry';
 import { RouteSnapshot, SessionRecord } from '../navigation/session/types';
+import { finish, startSession } from '../navigation/session/sessionLogic';
+import { finalize } from '../navigation/session/sessionService';
+import { saveSession } from '../navigation/session/sessionRepository';
 
 const FIRST_EVAL_MS = 20_000;
-const EVAL_EVERY_MS = 60_000;
+const EVAL_EVERY_MS = 300_000;
 const MIN_REMAINING_M = 1_000; // inutile de proposer un détour sur la fin du trajet
 
 /** Interroge périodiquement le serveur pendant une navigation ACTIVE ; n'affiche que ce que le serveur recommande. */
@@ -50,13 +55,37 @@ export function useRecommendation(
     if (!r) return;
     setError(null);
     try {
-      await api.decideRecommendation(r.id, decision);
       if (decision === 'ACCEPTEE') {
-        await applyRoute({
+        const old = live.current.session;
+        if (!old) return;
+        const newSessionId = `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        const confirmed = await new Promise<boolean>((resolve) => {
+          Alert.alert(
+            'Accepter la nouvelle route ?',
+            'Cette action termine la session actuelle et démarre une nouvelle session.',
+            [
+              { text: 'Continuer', style: 'cancel', onPress: () => resolve(false) },
+              {
+                text: 'Accepter',
+                onPress: async () => {
+                  resolve(true);
+                },
+              },
+            ],
+          );
+        });
+        if (!confirmed) return;
+        await api.decideRecommendation(r.id, decision, newSessionId);
+        await finalize(finish(old, 'TERMINEE', Date.now()));
+        const alternative: RouteSnapshot = {
           id: r.proposedRoute.id, distanceMeters: r.proposedRoute.distanceMeters,
           durationSeconds: r.proposedRoute.durationSeconds, coordinates: r.proposedRoute.geometry.coordinates,
           steps: r.proposedRoute.steps,
-        });
+        };
+        await saveSession(startSession(newSessionId, alternative, old.destination, Date.now()));
+        router.replace({ pathname: '/navigation', params: { id: newSessionId } });
+      } else {
+        await api.decideRecommendation(r.id, decision);
       }
       setRec(null);
     } catch (e) {

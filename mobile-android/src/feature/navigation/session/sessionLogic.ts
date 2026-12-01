@@ -117,7 +117,7 @@ export function buildSummary(s: SessionRecord, now: number): TripSummary {
     finalStatus: s.status,
     distanceMeters: s.distanceTraveledMeters > 0 ? Math.round(s.distanceTraveledMeters) : null,
     effectiveDurationSeconds: effectiveDurationSeconds(s),
-    retainUntil: s.status === 'EXPIREE' ? now + SUMMARY_RETENTION_MS : null,
+    retainUntil: now + SUMMARY_RETENTION_MS,
     acknowledged: s.status !== 'EXPIREE',
   };
 }

@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsNumber, IsString, Max, MaxLength, Min, MinLength, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateNested,
 } from 'class-validator';
 
 class PointDto {
@@ -18,4 +18,5 @@ export class EvaluateDto {
 
 export class DecisionDto {
   @IsIn(['ACCEPTEE', 'IGNOREE']) decision: 'ACCEPTEE' | 'IGNOREE';
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(64) newSessionId?: string;
 }

@@ -22,7 +22,7 @@ export function RecommendationCard({ rec, error, onAccept, onIgnore }: {
       </Text>
       {error && <Text style={s.error}>{error}</Text>}
       <View style={s.row}>
-        <Pressable style={[s.btn, s.yes]} disabled={left === 0} onPress={onAccept}><Text style={s.yesText}>Changer d’itinéraire</Text></Pressable>
+        <Pressable style={[s.btn, s.yes]} disabled={left === 0} onPress={onAccept}><Text style={s.yesText}>Accepter et démarrer une nouvelle session</Text></Pressable>
         <Pressable style={[s.btn, s.no]} onPress={onIgnore}><Text style={s.noText}>Ignorer</Text></Pressable>
       </View>
     </View>

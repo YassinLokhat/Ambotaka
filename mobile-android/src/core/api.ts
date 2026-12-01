@@ -79,8 +79,10 @@ export const api = {
     currentRoute: [number, number][];
   }) => request<{ recommendation: Recommendation | null; reason: string | null }>(
     '/recommendations/evaluate', { method: 'POST', body: JSON.stringify(b) }),
-  decideRecommendation: (id: string, decision: 'ACCEPTEE' | 'IGNOREE') =>
-    request<{ recommendation: Recommendation }>(`/recommendations/${id}/decision`, { method: 'PATCH', body: JSON.stringify({ decision }) }),
+  decideRecommendation: (id: string, decision: 'ACCEPTEE' | 'IGNOREE', newSessionId?: string) =>
+    request<{ recommendation: Recommendation }>(`/recommendations/${id}/decision`, {
+      method: 'PATCH', body: JSON.stringify({ decision, newSessionId }),
+    }),
   getTraffic: (lat: number, lon: number, radiusMeters = 3000) =>
     request<{ status: 'OK' | 'DONNEES_INSUFFISANTES'; segments: TrafficSegment[] }>(`/traffic?lat=${lat}&lon=${lon}&radiusMeters=${radiusMeters}`),
   setStatisticsConsent: (granted: boolean, policyVersion: string) =>

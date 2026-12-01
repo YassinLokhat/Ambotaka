@@ -4,10 +4,10 @@ services:
     runtime: node
     region: singapore
     plan: free
-    branch: dev
+    branch: prototype
     rootDir: backend
     buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
-    startCommand: npm run migrate && npm run start
+    startCommand: npm run migrate && npm run import:osm && npm run start
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV
@@ -43,7 +43,7 @@ services:
     runtime: node
     region: singapore
     plan: free
-    branch: dev
+    branch: prototype
     rootDir: admin-web
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm run start

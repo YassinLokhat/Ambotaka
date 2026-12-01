@@ -49,8 +49,7 @@ L'état de session fait foi en local ; les endpoints serveur de sessions viendro
 - `POST /api/v1/traffic-observations` : lots de 100 max, refusés (403) sans consentement ; validation, appariement PostGIS au segment le plus proche, déduplication. **Aucune coordonnée brute n'est stockée.**
 - `GET /api/v1/traffic?lat&lon` : agrégats frais avec source, fraîcheur et confiance ; `DONNEES_INSUFFISANTES` si rien n'est publiable (jamais « fluide » par défaut).
 - Publication d'un tronçon seulement à partir de N contributeurs distincts (paramètre, 3 par défaut).
-- **Réseau routier requis** : importer un GeoJSON OSM d'Antananarivo avec
-  `node backend/scripts/import-segments.js roads.geojson 150` (tronçons découpés à ~150 m ; vitesses de référence estimées par classe de route).
+- **Réseau routier requis** : `backend/antananarivo-roads.geojson` est importé au démarrage Render après les migrations (`npm run import:osm`). L'import est transactionnel et idempotent. Localement, lancer `cd backend && npm run import:osm` après les migrations. Les tronçons font environ 150 m et les vitesses de référence sont estimées par classe OSM.
   Sans segments, aucune observation n'est appariée.
 
 ## Lot 6 : recommandations d'itinéraires
@@ -91,6 +90,7 @@ cd admin-web && cp .env.example .env.local && npm install && npm run dev   # htt
 - Fournisseur par défaut : **TomTom Orbis** (Routing v3 + Search v1). Deux clés distinctes : serveur (secrète) et carte (embarquée, Maps seul).
 - Vérification réelle à Antananarivo : `MAP_API_KEY=… node backend/scripts/tomtom-check.js`.
 - Sauvegarde / restauration : `infrastructure/scripts/backup.sh` et `restore.sh`.
+- Sauvegarde chiffrée compatible S3 (AWS S3, R2, B2) : `cd backend && npm run backup:s3`; nécessite `pg_dump`, un accès autorisé à la base et des variables de stockage. Déchiffrement/vérification : `npm run backup:decrypt -- archive.dump.rpb archive.dump`. Voir [`docs/deploiement.md`](docs/deploiement.md).
 - Check-list complète, décisions à prendre et limites : **`docs/deploiement.md`**.
 
 ## Suite

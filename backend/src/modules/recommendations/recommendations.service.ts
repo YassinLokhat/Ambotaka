@@ -1,5 +1,5 @@
 import {
-  BadGatewayException, ConflictException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, OnModuleInit,
+  BadGatewayException, BadRequestException, ConflictException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, OnModuleInit,
 } from '@nestjs/common';
 import { ErasureRegistry } from '../privacy/erasure';
 import { DatabaseService } from '../../shared/database/database.service';
@@ -10,10 +10,6 @@ import { overlapFraction, Pt, routeHash } from './geo';
 import {
   decide, directionMatches, Evidence, formatMotif, MinIntervalLimiter, trafficDelaySeconds,
 } from './reco-logic';
-
-const TYPE_FR: Record<string, string> = {
-  ACCIDENT: 'Accident', EMBOUTEILLAGE: 'Embouteillage', ROUTE_BLOQUEE: 'Route bloquée', TRAVAUX: 'Travaux', DANGER: 'Danger', AUTRE: 'Incident',
-};
 
 const view = (r: any) => ({
   id: r.id, sessionId: r.session_id, createdAt: r.created_at, expiresAt: r.expires_at, decision: r.decision,
@@ -74,22 +70,7 @@ export class RecommendationsService implements OnModuleInit {
       });
     }
 
-    const inc = await this.db.query(
-      `WITH r AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g)
-       SELECT i.type, i.status, i.confidence,
-              ST_LineLocatePoint(r.g, i.geom) * ST_Length(r.g::geography) AS ahead_m
-       FROM r, incidents i
-       WHERE i.status IN ('DETECTE','CONFIRME','EN_COURS') AND i.expires_at > now() AND i.confidence >= $2
-         AND ST_DWithin(i.geom::geography, r.g::geography, 40)`,
-      [geojson, p['reco.minIncidentConfidence']]);
-    for (const i of inc.rows) {
-      const pen = p[`reco.penalty.${i.type}` as keyof typeof p] as number | undefined;
-      if (!pen) continue;
-      evidence.push({
-        kind: 'INCIDENT', delaySeconds: pen, confidence: i.confidence, distanceAheadMeters: Math.round(i.ahead_m),
-        label: `${TYPE_FR[i.type] ?? 'Incident'} ${i.status === 'CONFIRME' ? 'confirmé' : 'signalé'} à ${Math.round(i.ahead_m)} m devant vous`,
-      });
-    }
+    // MVP: aucun incident ne pénalise le routage (reco.incidentsEnabled=false).
     return evidence;
   }
 
@@ -181,7 +162,10 @@ export class RecommendationsService implements OnModuleInit {
   }
 
   /** REC-006/007 : accepter ou ignorer ; une recommandation expirée ne peut plus être acceptée. */
-  async decide(installationId: string, id: string, decision: 'ACCEPTEE' | 'IGNOREE') {
+  async decide(installationId: string, id: string, decision: 'ACCEPTEE' | 'IGNOREE', newSessionId?: string) {
+    if (decision === 'ACCEPTEE' && !newSessionId) {
+      throw new BadRequestException({ code: 'NEW_SESSION_ID_REQUIRED', message: 'newSessionId est requis pour accepter.' });
+    }
     await this.expireDue();
     const { rows } = await this.db.query(`SELECT * FROM route_recommendations WHERE id=$1 AND installation_id=$2`, [id, installationId]);
     if (!rows.length) throw new NotFoundException({ code: 'RECOMMENDATION_NOT_FOUND', message: 'Recommandation introuvable.' });
@@ -190,8 +174,9 @@ export class RecommendationsService implements OnModuleInit {
     if (r.decision === 'EXPIREE') throw new ConflictException({ code: 'RECOMMENDATION_EXPIRED', message: 'Cette recommandation a expiré.' });
     if (r.decision !== 'EN_ATTENTE') throw new ConflictException({ code: 'ALREADY_DECIDED', message: 'Une décision a déjà été enregistrée.' });
     const upd = await this.db.query(
-      `UPDATE route_recommendations SET decision=$2, decided_at=now() WHERE id=$1 AND decision='EN_ATTENTE' AND expires_at > now() RETURNING *`,
-      [id, decision]);
+      `UPDATE route_recommendations SET decision=$2, decided_at=now(), new_session_id=$3
+       WHERE id=$1 AND decision='EN_ATTENTE' AND expires_at > now() RETURNING *`,
+      [id, decision, decision === 'ACCEPTEE' ? newSessionId ?? null : null]);
     if (!upd.rows.length) throw new ConflictException({ code: 'RECOMMENDATION_EXPIRED', message: 'Cette recommandation a expiré.' });
     return { recommendation: view(upd.rows[0]) };
   }

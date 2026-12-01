@@ -23,6 +23,6 @@ export class RecommendationsController {
 
   @Patch(':id/decision')
   decide(@InstallationId() inst: string, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: DecisionDto) {
-    return this.service.decide(inst, id, dto.decision);
+    return this.service.decide(inst, id, dto.decision, dto.newSessionId);
   }
 }
