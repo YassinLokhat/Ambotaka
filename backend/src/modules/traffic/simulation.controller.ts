@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AdminGuard, CurrentAdmin, RequirePermissions } from '../administration/admin.guard';
 import { AdminPrincipal } from '../administration/admin-auth.service';
@@ -16,7 +16,7 @@ export class SimulationController {
 
   @Post('start')
   @RequirePermissions('admin.simulation.write')
-  start(@CurrentAdmin() admin: AdminPrincipal, @Req() req: any, @Body() body: { scenario?: 'calme' | 'matin' | 'soir' | 'demo_recommandation'; seed?: number }) {
+  start(@CurrentAdmin() admin: AdminPrincipal, @Body() body: { scenario?: 'calme' | 'matin' | 'soir' | 'demo_recommandation'; seed?: number }) {
     return this.simulation.start(body.scenario ?? 'calme', body.seed ?? 261130, admin.username);
   }
 
