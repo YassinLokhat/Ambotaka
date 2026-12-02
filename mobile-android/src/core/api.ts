@@ -45,7 +45,18 @@ export interface TrafficSegment {
   segmentId: string; direction: number; name: string | null;
   geometry: { type: 'LineString'; coordinates: [number, number][] };
   state: 'FLUIDE' | 'RALENTI' | 'CONGESTIONNE' | 'INCONNU'; meanSpeedKph: number; sampleCount: number;
-  confidence: number; source: string; observedAt: string; computedAt: string; validUntil: string;
+  confidence: number; source: string; simulated: boolean; observedAt: string; computedAt: string; validUntil: string;
+}
+
+export interface RouteTrafficPreview {
+  routeId: string;
+  simulated: true;
+  generatedAt: string;
+  matchedSegments: number;
+  coveragePercent: number;
+  estimatedDurationSeconds: number;
+  stateCounts: Partial<Record<TrafficSegment['state'], number>>;
+  segments: TrafficSegment[];
 }
 export interface ObservationPayload {
   clientObsId: string; observedAt: string; lat: number; lon: number;
@@ -85,6 +96,18 @@ export const api = {
     }),
   getTraffic: (lat: number, lon: number, radiusMeters = 3000) =>
     request<{ status: 'OK' | 'DONNEES_INSUFFISANTES'; segments: TrafficSegment[] }>(`/traffic?lat=${lat}&lon=${lon}&radiusMeters=${radiusMeters}`),
+  previewRouteTraffic: (routes: RouteOption[]) =>
+    request<{ mode: 'SIMULATION'; generatedAt: string; routes: RouteTrafficPreview[] }>('/traffic/routes/preview', {
+      method: 'POST',
+      body: JSON.stringify({
+        routes: routes.map((route) => ({
+          id: route.id,
+          distanceMeters: route.distanceMeters,
+          durationSeconds: route.durationSeconds,
+          coordinates: route.geometry.coordinates.map(([lon, lat]) => ({ lon, lat })),
+        })),
+      }),
+    }),
   setStatisticsConsent: (granted: boolean, policyVersion: string) =>
     request<{ statistics: { granted: boolean | null } }>('/consents/statistics', { method: 'PUT', body: JSON.stringify({ granted, policyVersion }) }),
   postObservations: (observations: ObservationPayload[]) =>

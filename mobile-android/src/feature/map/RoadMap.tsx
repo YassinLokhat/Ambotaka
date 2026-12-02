@@ -73,18 +73,18 @@ export function RoadMap({ user, destination, routes, selectedId, onPressMap, fol
         defaultSettings={{ centerCoordinate: [(user ?? DEFAULT_CENTER).lon, (user ?? DEFAULT_CENTER).lat], zoomLevel: 12 }}
       />
       {user ? <UserLocation visible /> : null}
-      <ShapeSource id="traffic" shape={trafficShape}>
-        <LineLayer id="traffic-line" style={{
-          lineWidth: 4, lineOpacity: 0.9,
-          lineColor: ['match', ['get', 'state'], 'FLUIDE', '#2ECC71', 'RALENTI', '#FFA500', 'CONGESTIONNE', '#E53935', '#6B7280'],
-        }} />
-      </ShapeSource>
       <ShapeSource id="alts" shape={alts}>
         <LineLayer id="alts-line" style={{ lineColor: theme.routeAlt, lineWidth: 5, lineOpacity: 0.8 }} />
       </ShapeSource>
       <ShapeSource id="main" shape={main}>
         <LineLayer id="main-casing" style={{ lineColor: '#000', lineWidth: 10, lineOpacity: 0.5 }} />
         <LineLayer id="main-line" style={{ lineColor: theme.route, lineWidth: 6 }} />
+      </ShapeSource>
+      <ShapeSource id="traffic" shape={trafficShape}>
+        <LineLayer id="traffic-line" style={{
+          lineWidth: 4, lineOpacity: 0.9,
+          lineColor: ['match', ['get', 'state'], 'FLUIDE', '#2ECC71', 'RALENTI', '#FFA500', 'CONGESTIONNE', '#E53935', '#6B7280'],
+        }} />
       </ShapeSource>
       <ShapeSource
         id="incidents" shape={incidentShape}

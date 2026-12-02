@@ -16,6 +16,7 @@ import { Incident } from '../src/core/api';
 import { IncidentModal } from '../src/feature/incidents/IncidentModal';
 import { ReportModal } from '../src/feature/incidents/ReportModal';
 import { useTraffic } from '../src/feature/traffic/useTraffic';
+import { useRouteTrafficPreview } from '../src/feature/traffic/useRouteTrafficPreview';
 import { useIncidents } from '../src/feature/incidents/useIncidents';
 import { usePlaceSearch } from '../src/feature/search/usePlaceSearch';
 
@@ -28,6 +29,7 @@ export default function Home() {
   const [destination, setDestination] = useState<(Place | { id: string; name: string; address: string; lat: number; lon: number }) | null>(null);
   const places = usePlaceSearch(destination ? '' : query, user ?? undefined);
   const routes = useRoutes();
+  const routeTraffic = useRouteTrafficPreview(routes.routes);
   const { incidents, upsert } = useIncidents(user);
   const traffic = useTraffic(user ?? null);
   const [reportOpen, setReportOpen] = useState(false);
@@ -48,6 +50,12 @@ export default function Home() {
   }, []));
 
   const selectedRoute = routes.routes.find((r) => r.id === routes.selectedId);
+  const selectedTrafficPreview = routeTraffic.previews.find((preview) => preview.routeId === selectedRoute?.id);
+  const sortedRoutes = [...routes.routes].sort((a, b) => {
+    const aDuration = routeTraffic.previews.find((preview) => preview.routeId === a.id)?.estimatedDurationSeconds ?? a.durationSeconds;
+    const bDuration = routeTraffic.previews.find((preview) => preview.routeId === b.id)?.estimatedDurationSeconds ?? b.durationSeconds;
+    return aDuration - bDuration;
+  });
   const start = async () => {
     if (!selectedRoute || !destination) return;
     const session = await startNavigation(selectedRoute, { name: destination.name, lat: destination.lat, lon: destination.lon });
@@ -69,7 +77,8 @@ export default function Home() {
 
   return (
     <View style={s.root}>
-      <RoadMap user={user} destination={destination} routes={routes.routes} selectedId={routes.selectedId} onPressMap={pickOnMap} incidents={incidents} traffic={traffic.segments} onPressIncident={setOpenIncidentId} />
+      <RoadMap user={user} destination={destination} routes={routes.routes} selectedId={routes.selectedId} onPressMap={pickOnMap} incidents={incidents}
+        traffic={[...traffic.segments, ...(selectedTrafficPreview?.segments ?? [])]} onPressIncident={setOpenIncidentId} />
 
       <SafeAreaView edges={['top']} style={s.top} pointerEvents="box-none">
         <View style={s.searchBox}>
@@ -130,15 +139,46 @@ export default function Home() {
         )}
         {routes.loading && <ActivityIndicator color={theme.accent} />}
         {routes.error && <Text style={s.error}>{routes.error}</Text>}
+        {routeTraffic.loading && routes.routes.length > 0 && <ActivityIndicator color={theme.accent} />}
+        {routes.routes.length > 0 && (
+          <View style={s.simulationNotice}>
+            <Text style={s.simulationNoticeText}>
+              Sur les itinéraires : trafic et durées simulés pour la démonstration — ils ne représentent pas les conditions réelles. Les itinéraires de base viennent du fournisseur cartographique.
+            </Text>
+          </View>
+        )}
+        {routeTraffic.error && (
+          <Text style={s.error}>Simulation indisponible : {routeTraffic.error} Les durées affichées restent celles de référence.</Text>
+        )}
 
-        {routes.routes.map((r, i) => {
+        {sortedRoutes.map((r, i) => {
           const active = r.id === routes.selectedId;
+          const preview = routeTraffic.previews.find((item) => item.routeId === r.id);
+          const states = preview?.stateCounts;
+          const trafficSummary = states
+            ? [
+              states.CONGESTIONNE ? `${states.CONGESTIONNE} congestionné(s)` : null,
+              states.RALENTI ? `${states.RALENTI} ralenti(s)` : null,
+              states.FLUIDE ? `${states.FLUIDE} fluide(s)` : null,
+            ].filter(Boolean).join(' · ')
+            : '';
           return (
             <Pressable key={r.id} onPress={() => routes.setSelectedId(r.id)} style={[s.card, active && s.cardActive]}>
               <View style={{ flex: 1 }}>
-                <Text style={s.duration}>{formatDuration(r.durationSeconds)}</Text>
-                <Text style={s.meta}>{formatDistance(r.distanceMeters)} · {i === 0 ? 'Le plus rapide' : 'Alternative'}</Text>
-                <Text style={s.prov}>{provenance(r.estimationSource)}</Text>
+                <Text style={s.duration}>{formatDuration(preview?.estimatedDurationSeconds ?? r.durationSeconds)}</Text>
+                <Text style={s.meta}>
+                  {formatDistance(r.distanceMeters)} · {i === 0
+                    ? preview?.matchedSegments ? 'Plus rapide (simulation)' : 'Le plus rapide'
+                    : 'Alternative'}
+                </Text>
+                <Text style={s.prov}>
+                  {preview?.matchedSegments
+                    ? `Trafic simulé · ${preview.coveragePercent}% du parcours`
+                    : preview ? 'Aucun tronçon OSM correspondant · durée de référence'
+                    : routeTraffic.loading ? 'Calcul du trafic simulé…'
+                    : routeTraffic.error ? provenance(r.estimationSource) : 'Aperçu simulé indisponible'}
+                </Text>
+                {!!trafficSummary && <Text style={s.trafficSummary}>{trafficSummary}</Text>}
               </View>
             </Pressable>
           );
@@ -192,6 +232,9 @@ const s = StyleSheet.create({
   duration: { color: theme.text, fontSize: 24, fontWeight: '800' },
   meta: { color: theme.text, fontSize: 14, marginTop: 2 },
   prov: { color: theme.muted, fontSize: 12, marginTop: 4 },
+  simulationNotice: { backgroundColor: '#30270B', borderColor: theme.accent, borderWidth: 1, borderRadius: 10, padding: 9 },
+  simulationNoticeText: { color: theme.accent, fontSize: 12, textAlign: 'center' },
+  trafficSummary: { color: theme.text, fontSize: 12, marginTop: 5 },
   start: { backgroundColor: theme.border, borderRadius: 14, padding: 14, alignItems: 'center' },
   startText: { color: theme.muted, fontWeight: '700' },
   startOn: { backgroundColor: theme.accent, borderRadius: 14, padding: 14, alignItems: 'center' },

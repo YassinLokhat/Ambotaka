@@ -9,6 +9,7 @@ export const toneFor = (v: string): string => ({
   DISPONIBLE: 'ok', DEGRADE: 'warn', INDISPONIBLE: 'danger', FAIBLE: 'muted', MOYEN: 'warn', ELEVE: 'danger', CRITIQUE: 'danger',
   OUVERT: 'danger', EN_COURS: 'warn', RESOLU: 'ok', CLOTURE: 'muted', DETECTE: 'signal', CONFIRME: 'danger', EXPIRE: 'muted',
   FLUIDE: 'ok', RALENTI: 'warn', CONGESTIONNE: 'danger', INCONNU: 'muted', CONFIRMEE: 'ok', ECHEC: 'danger',
+  RUNNING: 'warn', STOPPED: 'muted', INTERROMPU: 'danger',
 } as Record<string, string>)[v] ?? 'muted';
 
 export function Badge({ value, children }: { value?: string; children?: React.ReactNode }) {

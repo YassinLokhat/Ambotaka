@@ -43,7 +43,7 @@ export class RecommendationsService implements OnModuleInit {
       `WITH r AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g),
             latest AS (SELECT DISTINCT ON (segment_id, direction) * FROM traffic_statistics
                        WHERE valid_until > now() AND confidence >= $2
-                       ORDER BY segment_id, direction, window_start DESC)
+                       ORDER BY segment_id, direction, window_start DESC, simulated DESC)
        SELECT t.direction, t.mean_speed_kph, t.confidence, s.free_flow_kph,
               ST_Length(s.geom::geography) AS seg_len,
               degrees(ST_Azimuth(ST_StartPoint(s.geom), ST_EndPoint(s.geom))) AS seg_az,

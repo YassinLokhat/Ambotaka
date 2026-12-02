@@ -7,8 +7,14 @@ import { AuditService } from './audit.service';
 // Paramètres qui sont des proportions : bornés à [0, 1].
 const RATIO_KEYS = new Set([
   'incident.confirmThreshold', 'reco.minGainRatio', 'reco.minConfidence', 'reco.minRouteMatch', 'reco.minTrafficConfidence',
-  'reco.minIncidentConfidence', 'traffic.fluidRatio', 'traffic.slowRatio', 'monitor.errorRate',
+  'reco.minIncidentConfidence', 'traffic.fluidRatio', 'traffic.slowRatio', 'monitor.errorRate', 'simulation.confidence',
 ]);
+const BOOLEAN_KEYS = new Set(['simulation.routePreviewEnabled', 'simulation.enabled', 'simulation.allowProduction']);
+const SIMULATION_INTEGER_RANGES: Record<string, [number, number]> = {
+  'simulation.tickSeconds': [5, 3600],
+  'simulation.validityMinutes': [1, 1440],
+  'simulation.maxSegments': [1, 10_000],
+};
 
 @Injectable()
 export class AdminConfigService {
@@ -25,7 +31,16 @@ export class AdminConfigService {
     const current = new Map((await this.db.query('SELECT key, value FROM system_parameters WHERE key = ANY($1)', [keys])).rows.map((r) => [r.key, r.value]));
     for (const c of changes) {
       if (!current.has(c.key)) throw new UnprocessableEntityException({ code: 'UNKNOWN_PARAMETER', message: `Paramètre inconnu : ${c.key}` });
-      if (RATIO_KEYS.has(c.key) && c.value > 1) throw new UnprocessableEntityException({ code: 'INVALID_VALUE', message: `${c.key} doit être compris entre 0 et 1.` });
+      if (RATIO_KEYS.has(c.key) && (c.value < 0 || c.value > 1)) {
+        throw new UnprocessableEntityException({ code: 'INVALID_VALUE', message: `${c.key} doit être compris entre 0 et 1.` });
+      }
+      if (BOOLEAN_KEYS.has(c.key) && c.value !== 0 && c.value !== 1) {
+        throw new UnprocessableEntityException({ code: 'INVALID_VALUE', message: `${c.key} doit valoir 0 ou 1.` });
+      }
+      const range = SIMULATION_INTEGER_RANGES[c.key];
+      if (range && (!Number.isInteger(c.value) || c.value < range[0] || c.value > range[1])) {
+        throw new UnprocessableEntityException({ code: 'INVALID_VALUE', message: `${c.key} doit être un entier entre ${range[0]} et ${range[1]}.` });
+      }
     }
     const client = await this.db.pool.connect();
     try {

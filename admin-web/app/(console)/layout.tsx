@@ -10,6 +10,7 @@ const NAV: { href: string; label: string; perm: string }[] = [
   { href: '/incidents-techniques', label: 'Incidents techniques', perm: 'admin.tech.read' },
   { href: '/signalements', label: 'Incidents routiers', perm: 'admin.community.read' },
   { href: '/trafic', label: 'Trafic agrégé', perm: 'admin.traffic.read' },
+  { href: '/simulation', label: 'Simulation du trafic', perm: 'admin.simulation.read' },
   { href: '/confidentialite', label: 'Suppressions', perm: 'admin.privacy.read' },
   { href: '/configuration', label: 'Configuration', perm: 'admin.config.read' },
   { href: '/administrateurs', label: 'Administrateurs', perm: 'admin.users.read' },

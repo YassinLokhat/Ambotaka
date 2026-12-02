@@ -32,6 +32,18 @@ Le Blueprint [`render.yaml`](../render.yaml) déclare l'API NestJS et la console
 
 Le mode gratuit est uniquement destiné aux essais : ne stocke pas de données importantes dessus et exporte toute donnée à conserver avant l'expiration de Postgres. Le backend utilise le runtime Node natif; les fichiers Docker existants peuvent être conservés pour un usage local.
 
+### Tester la simulation du trafic
+
+1. Connecte-toi à la console avec un compte qui possède `admin.simulation.read` et `admin.simulation.write`.
+2. Dans **Configuration**, active `simulation.enabled` (`1`). En production, active également `simulation.allowProduction` (`1`) uniquement pour la durée du test.
+3. Ouvre **Simulation du trafic**, choisis un scénario et une graine, puis démarre. Le premier tick écrit immédiatement des statistiques; les suivants suivent `simulation.tickSeconds`.
+4. Les scénarios disponibles sont `calme`, `matin`, `soir` et `demo_recommandation`. La graine rend les variations reproductibles pour un même segment et une même fenêtre.
+5. Arrête la simulation après le test. L'arrêt supprime les statistiques simulées et ne touche pas aux statistiques issues des observations réelles. Toute la simulation et les modifications de configuration sont consignées dans le journal d'audit.
+
+Les statistiques synthétiques sont marquées `simulated=true` et `source=SIMULATION`; ne les interprète pas comme des données observées sur la route. Le service utilise un verrou PostgreSQL pour empêcher plusieurs instances de lancer des ticks concurrents. Une erreur de tick interrompt l'exécution et apparaît dans l'historique de la console.
+
+Sur l'application mobile, le choix d'une destination calcule aussi un aperçu synthétique pour chaque itinéraire proposé. Les états congestionné, ralenti et fluide sont répartis de façon reproductible le long de l'itinéraire quand au moins trois tronçons OSM correspondent. Les tronçons sont colorés sur la carte; les choix d'itinéraire affichent leur durée ajustée, les états simulés et la couverture OSM. Un avertissement permanent précise que ce trafic est fictif et ne reflète pas les conditions routières réelles. Cet aperçu est calculé à la demande, n'est pas enregistré dans les statistiques réelles et peut être désactivé avec `simulation.routePreviewEnabled=0`. Il ne remplace pas la validation d'une source de trafic en temps réel.
+
 - [ ] PostgreSQL 16 **avec PostGIS** ; `npm run migrate` ; Redis (réservé pour BullMQ / limiteurs : voir paramètre `monitor.redisEnabled`).
 - [ ] Variables : `DATABASE_URL`, `JWT_SECRET` (≥ 32 caractères : `openssl rand -base64 48`), `METRICS_TOKEN`, `MAP_*`, `CORS_ORIGINS`, `TRUST_PROXY` (nombre de proxys), `NODE_ENV=production`.
 - [ ] HTTPS devant l'API (reverse proxy) ; l'API ne parle qu'en HTTP en interne.

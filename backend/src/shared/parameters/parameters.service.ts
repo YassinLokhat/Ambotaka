@@ -16,6 +16,7 @@ export const PARAM_DEFAULTS = {
   'monitor.redisEnabled': 0, 'monitor.errorRate': 0.05, 'monitor.latencyP95Ms': 2000, 'monitor.minRequests': 20,
   'monitor.aggregationStaleMinutes': 10, 'monitor.deletionStuckHours': 1, 'monitor.metricsRetentionDays': 14,
   'traffic.fluidRatio': 0.7, 'traffic.slowRatio': 0.4, 'traffic.rawRetentionHours': 24, 'traffic.statsRetentionDays': 30,
+  'simulation.routePreviewEnabled': 1,
   'simulation.enabled': 0, 'simulation.allowProduction': 0, 'simulation.tickSeconds': 60,
   'simulation.validityMinutes': 15, 'simulation.maxSegments': 500, 'simulation.confidence': 0.85,
   'reco.incidentsEnabled': 0, 'reco.recalcSeconds': 300,

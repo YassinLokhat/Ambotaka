@@ -52,7 +52,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: BACKEND_URL
-        value: https://roadpulse-api.onrender.com/api/v1
+        value: https://roadpulse-api-7ffl.onrender.com/api/v1
 
   - type: keyvalue
     name: roadpulse-redis
