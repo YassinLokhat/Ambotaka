@@ -8,7 +8,7 @@ import { theme } from '../src/core/theme';
 import { useCurrentPosition } from '../src/core/useCurrentPosition';
 import { RoadMap } from '../src/feature/map/RoadMap';
 import { MapAttribution } from '../src/feature/map/MapAttribution';
-import { formatDistance, formatDuration, provenance } from '../src/feature/navigation/format';
+import { formatDistance, formatDuration, routeProvenance } from '../src/feature/navigation/format';
 import { useRoutes } from '../src/feature/navigation/useRoutes';
 import { acknowledgeExpired, startNavigation, startupHousekeeping } from '../src/feature/navigation/session/sessionService';
 import { SessionRecord } from '../src/feature/navigation/session/types';
@@ -30,6 +30,16 @@ export default function Home() {
   const routes = useRoutes();
   const { incidents, upsert } = useIncidents(user);
   const traffic = useTraffic(user ?? null);
+  const simulatedTraffic = traffic.segments.filter((seg) => seg.simulated === true).length;
+  const realTraffic = traffic.segments.length - simulatedTraffic;
+  const trafficHint = traffic.status === 'OK'
+    ? traffic.dataMode === 'SIMULE'
+      ? `Trafic simulé pour la démonstration · ${simulatedTraffic} tronçon${simulatedTraffic > 1 ? 's' : ''} · aucune mesure réelle dans cette zone`
+      : traffic.dataMode === 'MIXTE'
+        ? `Trafic mixte · ${realTraffic} réel${realTraffic > 1 ? 's' : ''} / ${simulatedTraffic} simulé${simulatedTraffic > 1 ? 's' : ''} · les tronçons simulés ne sont pas des mesures`
+        : `Trafic communautaire · ${realTraffic} tronçon${realTraffic > 1 ? 's' : ''} mesuré${realTraffic > 1 ? 's' : ''}`
+    : traffic.status === 'DONNEES_INSUFFISANTES' ? 'Trafic : données insuffisantes dans cette zone'
+    : traffic.status === 'ERREUR' ? 'Trafic indisponible' : 'Trafic : chargement…';
   const [reportOpen, setReportOpen] = useState(false);
   const [openIncidentId, setOpenIncidentId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -136,9 +146,9 @@ export default function Home() {
           return (
             <Pressable key={r.id} onPress={() => routes.setSelectedId(r.id)} style={[s.card, active && s.cardActive]}>
               <View style={{ flex: 1 }}>
-                <Text style={s.duration}>{formatDuration(r.durationSeconds)}</Text>
+                <Text style={s.duration}>{formatDuration(r.estimatedDurationSeconds ?? r.durationSeconds)}</Text>
                 <Text style={s.meta}>{formatDistance(r.distanceMeters)} · {i === 0 ? 'Le plus rapide' : 'Alternative'}</Text>
-                <Text style={s.prov}>{provenance(r.estimationSource)}</Text>
+                <Text style={s.prov}>{routeProvenance(r)}</Text>
               </View>
             </Pressable>
           );
@@ -151,12 +161,7 @@ export default function Home() {
         {!destination && routes.routes.length === 0 && (
           <Text style={s.hint}>Recherchez une destination ou touchez la carte.</Text>
         )}
-        <Text style={s.hint}>
-          {traffic.status === 'OK'
-            ? `Trafic communautaire · ${traffic.segments.length} tronçon${traffic.segments.length > 1 ? 's' : ''} mesuré${traffic.segments.length > 1 ? 's' : ''}`
-            : traffic.status === 'DONNEES_INSUFFISANTES' ? 'Trafic : données insuffisantes dans cette zone'
-            : traffic.status === 'ERREUR' ? 'Trafic indisponible' : 'Trafic : chargement…'}
-        </Text>
+        <Text style={s.hint}>{trafficHint}</Text>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 24 }}>
           <Pressable onPress={() => router.push('/history')}><Text style={s.link}>Historique</Text></Pressable>
           <Pressable onPress={() => router.push('/privacy')}><Text style={s.link}>Confidentialité</Text></Pressable>

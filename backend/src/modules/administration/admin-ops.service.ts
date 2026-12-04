@@ -30,21 +30,36 @@ export class AdminOpsService {
     return { id, status: next };
   }
 
-  /** Vue agrégée uniquement : jamais de position individuelle (spec §14.2). */
+  /** Vue agrégée uniquement : jamais de position individuelle (spec §14.2). Sépare réel et simulé. */
   async trafficSummary() {
     const states = await this.db.query(
       `SELECT state, count(*)::int AS n FROM (
-         SELECT DISTINCT ON (segment_id, direction) state FROM traffic_statistics WHERE valid_until > now()
+         SELECT DISTINCT ON (segment_id, direction) state FROM traffic_statistics
+         WHERE valid_until > now() AND simulated = false
+         ORDER BY segment_id, direction, window_start DESC) x GROUP BY state`);
+    const simStates = await this.db.query(
+      `SELECT state, count(*)::int AS n FROM (
+         SELECT DISTINCT ON (segment_id, direction) state FROM traffic_statistics
+         WHERE valid_until > now() AND simulated = true
          ORDER BY segment_id, direction, window_start DESC) x GROUP BY state`);
     const misc = (await this.db.query(
       `SELECT (SELECT count(*)::int FROM road_segments) AS segments,
-              (SELECT max(computed_at) FROM traffic_statistics) AS last_computed,
+              (SELECT max(computed_at) FROM traffic_statistics WHERE simulated = false) AS last_computed,
+              (SELECT max(computed_at) FROM traffic_statistics WHERE simulated = true) AS last_simulated,
               (SELECT count(*)::int FROM gps_observations WHERE received_at > now() - interval '1 hour') AS observations_last_hour,
               (SELECT count(DISTINCT installation_id)::int FROM gps_observations WHERE received_at > now() - interval '1 hour') AS contributors_last_hour`)).rows[0];
+    const simRun = (await this.db.query(
+      `SELECT id, scenario, status, started_at, last_tick_at, segments_written
+       FROM simulation_runs ORDER BY started_at DESC LIMIT 1`)).rows[0];
     return {
       freshSegmentsByState: Object.fromEntries(states.rows.map((r) => [r.state, r.n])),
-      networkSegments: misc.segments, lastComputedAt: misc.last_computed,
+      simulatedSegmentsByState: Object.fromEntries(simStates.rows.map((r) => [r.state, r.n])),
+      networkSegments: misc.segments, lastComputedAt: misc.last_computed, lastSimulatedAt: misc.last_simulated,
       observationsLastHour: misc.observations_last_hour, contributorsLastHour: misc.contributors_last_hour,
+      simulation: simRun ? {
+        id: simRun.id, scenario: simRun.scenario, status: simRun.status,
+        startedAt: simRun.started_at, lastTickAt: simRun.last_tick_at, segmentsWritten: simRun.segments_written,
+      } : null,
     };
   }
 
