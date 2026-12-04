@@ -1,4 +1,5 @@
 import { API_URL } from './config';
+import type { FeedbackCategory } from './feedback';
 import { getInstallationId } from './installation';
 
 const API_REQUEST_TIMEOUT_MS = 90_000;
@@ -73,6 +74,10 @@ export interface Recommendation {
   };
 }
 
+export interface FeedbackReceipt {
+  id: string; category: FeedbackCategory; status: 'NOUVEAU'; createdAt: string;
+}
+
 export interface DeletionRequestView {
   id: string; status: 'EN_COURS' | 'CONFIRMEE' | 'ECHEC'; types: string[];
   items: { type: string; status: string; deletedCount: number }[]; createdAt: string; completedAt: string | null;
@@ -112,4 +117,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ origin, destination, originAccuracyMeters }),
     }),
+  /** RM-65/RM-66 : envoi volontaire, sans journal ni coordonnées. */
+  submitFeedback: (b: { category?: FeedbackCategory; description: string }) =>
+    request<{ feedback: FeedbackReceipt }>('/feedback', { method: 'POST', body: JSON.stringify(b) }),
 };

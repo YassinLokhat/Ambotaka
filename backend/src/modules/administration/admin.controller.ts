@@ -7,7 +7,8 @@ import { AdminUsersService } from './admin-users.service';
 import { AdminGuard, CurrentAdmin, RequirePermissions } from './admin.guard';
 import { AuditService } from './audit.service';
 import {
-  AuditQueryDto, CreateRoleDto, CreateUserDto, ModerateIncidentDto, UpdateConfigDto, UpdatePermissionDto, UpdateRoleDto, UpdateUserDto,
+  AuditQueryDto, CreateRoleDto, CreateUserDto, FeedbackQueryDto, ModerateIncidentDto, UpdateConfigDto, UpdateFeedbackStatusDto,
+  UpdatePermissionDto, UpdateRoleDto, UpdateUserDto,
 } from './dto/admin.dto';
 import { ParametersService } from '../../shared/parameters/parameters.service';
 import { HistoricalProfilesService } from '../profiles/historical-profiles.service';
@@ -57,6 +58,14 @@ export class AdminController {
   @Patch('community/incidents/:id') @RequirePermissions('admin.community.write')
   moderate(@CurrentAdmin() a: AdminPrincipal, @Req() r: any, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ModerateIncidentDto) {
     return this.ops.moderateIncident(a, r.ip, id, dto.action);
+  }
+
+  /** RM-67 : consultation et traitement des retours utilisateurs. */
+  @Get('feedback') @RequirePermissions('admin.feedback.read')
+  feedback(@Query() q: FeedbackQueryDto) { return this.ops.listFeedback(q.category, q.status, q.limit ?? 100); }
+  @Patch('feedback/:id') @RequirePermissions('admin.feedback.write')
+  updateFeedback(@CurrentAdmin() a: AdminPrincipal, @Req() r: any, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateFeedbackStatusDto) {
+    return this.ops.updateFeedbackStatus(a, r.ip, id, dto.status);
   }
 
   @Get('traffic/summary') @RequirePermissions('admin.traffic.read') traffic() { return this.ops.trafficSummary(); }

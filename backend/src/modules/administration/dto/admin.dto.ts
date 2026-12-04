@@ -1,8 +1,9 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsNumber, IsOptional, IsString, Matches, Max, MaxLength,
-  Min, MinLength, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max,
+  MaxLength, Min, MinLength, ValidateNested,
 } from 'class-validator';
+import { FEEDBACK_CATEGORIES, FEEDBACK_STATUSES, FeedbackCategory, FeedbackStatus } from '../../feedback/feedback-logic';
 
 export class CreateUserDto {
   @Matches(/^[a-z0-9._-]{3,32}$/, { message: 'username: 3 à 32 caractères (a-z, 0-9, . _ -)' }) username: string;
@@ -35,6 +36,14 @@ export class UpdateConfigDto {
 }
 export class ModerateIncidentDto {
   @IsIn(['RESOLVE', 'EXPIRE']) action: 'RESOLVE' | 'EXPIRE';
+}
+export class FeedbackQueryDto {
+  @IsOptional() @IsIn(FEEDBACK_CATEGORIES as unknown as string[]) category?: FeedbackCategory;
+  @IsOptional() @IsIn(FEEDBACK_STATUSES as unknown as string[]) status?: FeedbackStatus;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+}
+export class UpdateFeedbackStatusDto {
+  @IsIn(FEEDBACK_STATUSES as unknown as string[]) status: FeedbackStatus;
 }
 export class AuditQueryDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(200) limit?: number;

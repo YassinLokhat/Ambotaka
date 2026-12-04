@@ -162,6 +162,32 @@ d('Administration et supervision (PostgreSQL)', () => {
       await login(victim.username, 'nouveau-mot-de-passe-2').expect(401);
     });
 
+    it('retours utilisateurs : ADMIN consulte, filtre et traite ; OPERATEUR refusé ; changement audité (RM-67)', async () => {
+      const admin = await token('ADMIN');
+      const id = (await db.query(
+        `INSERT INTO user_feedback (category, description) VALUES ('GPS_IMPRECIS', 'Le GPS saute près du centre-ville.')
+         RETURNING id`)).rows[0].id;
+      const list = await api().get('/admin/feedback').query({ status: 'NOUVEAU', category: 'GPS_IMPRECIS' })
+        .set(as(admin.access)).expect(200);
+      expect(list.body.feedback.some((f: any) => f.id === id)).toBe(true);
+      expect(list.body.counts.NOUVEAU).toBeGreaterThanOrEqual(1);
+
+      const patched = await api().patch(`/admin/feedback/${id}`).set(as(admin.access))
+        .send({ status: 'EN_COURS' }).expect(200);
+      expect(patched.body.feedback).toMatchObject({ status: 'EN_COURS', statusUpdatedBy: admin.username });
+      const entry = (await db.query(
+        `SELECT details FROM audit_logs WHERE action='FEEDBACK_STATUS_UPDATED' AND resource=$1`, [`feedback:${id}`])).rows[0];
+      expect(entry.details).toMatchObject({ from: 'NOUVEAU', to: 'EN_COURS' });
+
+      const op = await token('OPERATEUR');
+      await api().get('/admin/feedback').set(as(op.access)).expect(403);
+      await api().patch(`/admin/feedback/${id}`).set(as(op.access)).send({ status: 'REJETE' }).expect(403);
+
+      await api().patch(`/admin/feedback/${id}`).set(as(admin.access)).send({ status: 'INCONNU' }).expect(400);
+      await api().patch('/admin/feedback/00000000-0000-4000-8000-000000000000').set(as(admin.access))
+        .send({ status: 'RESOLU' }).expect(404);
+    });
+
     it('rôles : permissions inconnues refusées, audit réservé, rôle protégé immuable, effet immédiat sur les droits', async () => {
       const sa = await token('SUPER_ADMIN');
       await api().post('/admin/roles').set(as(sa.access)).send({ name: 'TEST_LECTEUR', permissions: ['admin.nope'] }).expect(422);

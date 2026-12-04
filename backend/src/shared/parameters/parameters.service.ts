@@ -25,6 +25,9 @@ export const PARAM_DEFAULTS = {
   'profiles.enabled': 1, 'profiles.windowDays': 30, 'profiles.minSamples': 10,
   'profiles.minConfidence': 0.6, 'profiles.fullDays': 4, 'profiles.recomputeHourLocal': 3,
   'profiles.utcOffsetMinutes': 180,
+  // Retours utilisateurs (RM-65 à RM-67) : quotas anti-abus et conservation.
+  'feedback.maxPerWindow': 5, 'feedback.maxPerIpPerWindow': 100, 'feedback.windowMinutes': 60,
+  'feedback.maxDescriptionLength': 2000, 'feedback.retentionDays': 365,
 };
 export type AppParams = typeof PARAM_DEFAULTS;
 export type IncidentParams = AppParams; // alias historique

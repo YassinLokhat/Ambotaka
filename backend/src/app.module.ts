@@ -13,6 +13,7 @@ import { TrafficModule } from './modules/traffic/traffic.module';
 import { NavigationModule } from './modules/navigation/navigation.module';
 import { MonitoringModule } from './modules/monitoring/monitoring.module';
 import { ProfilesModule } from './modules/profiles/profiles.module';
+import { FeedbackModule } from './modules/feedback/feedback.module';
 
 // Monolithe modulaire : ajouter ici navigation, traffic, incidents, recommendations,
 // privacy, administration (un module par domaine, sans import des internes d'un autre).
@@ -27,6 +28,7 @@ import { ProfilesModule } from './modules/profiles/profiles.module';
     IncidentsModule,
     PrivacyModule,
     ProfilesModule,
+    FeedbackModule,
     TrafficModule,
     RecommendationsModule,
     AdministrationModule,

@@ -9,6 +9,7 @@ const NAV: { href: string; label: string; perm: string }[] = [
   { href: '/', label: 'Tableau de bord', perm: 'admin.metrics.read' },
   { href: '/incidents-techniques', label: 'Incidents techniques', perm: 'admin.tech.read' },
   { href: '/signalements', label: 'Incidents routiers', perm: 'admin.community.read' },
+  { href: '/retours', label: 'Retours utilisateurs', perm: 'admin.feedback.read' },
   { href: '/trafic', label: 'Trafic agrégé', perm: 'admin.traffic.read' },
   { href: '/confidentialite', label: 'Suppressions', perm: 'admin.privacy.read' },
   { href: '/configuration', label: 'Configuration', perm: 'admin.config.read' },

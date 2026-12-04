@@ -3,6 +3,12 @@ import { DatabaseService } from '../../shared/database/database.service';
 import { AdminPrincipal } from './admin-auth.service';
 import { AuditService } from './audit.service';
 
+const feedbackView = (r: any) => ({
+  id: r.id, category: r.category, description: r.description, status: r.status,
+  createdAt: r.created_at, updatedAt: r.updated_at,
+  statusUpdatedAt: r.status_updated_at, statusUpdatedBy: r.status_updated_by,
+});
+
 @Injectable()
 export class AdminOpsService {
   constructor(private readonly db: DatabaseService, private readonly audit: AuditService) {}
@@ -28,6 +34,43 @@ export class AdminOpsService {
     await this.db.query(`UPDATE incidents SET status=$2, ended_at=now(), updated_at=now() WHERE id=$1`, [id, next]);
     await this.audit.log({ adminId: by.adminId, username: by.username, ip }, 'COMMUNITY_INCIDENT_MODERATED', `incident:${id}`, { from: cur.status, to: next });
     return { id, status: next };
+  }
+
+  /** RM-67 : retours utilisateurs, les plus récents d'abord, filtrables par catégorie et statut. */
+  async listFeedback(category?: string, status?: string, limit = 100) {
+    const [rows, counts] = await Promise.all([
+      this.db.query(
+        `SELECT f.id, f.category, f.description, f.status, f.created_at, f.updated_at,
+                f.status_updated_at, u.username AS status_updated_by
+         FROM user_feedback f
+         LEFT JOIN admin_users u ON u.id = f.status_updated_by
+         WHERE ($1::text IS NULL OR f.category = $1) AND ($2::text IS NULL OR f.status = $2)
+         ORDER BY f.created_at DESC, f.id DESC LIMIT $3`,
+        [category ?? null, status ?? null, Math.min(Math.max(limit, 1), 200)]),
+      this.db.query(`SELECT status, count(*)::int AS n FROM user_feedback GROUP BY status`),
+    ]);
+    return {
+      feedback: rows.rows.map(feedbackView),
+      counts: Object.fromEntries(counts.rows.map((r) => [r.status, r.n])),
+    };
+  }
+
+  /** RM-67.4/67.7 et RM-71 : chaque changement de statut est audité. */
+  async updateFeedbackStatus(by: AdminPrincipal, ip: string | undefined, id: string, status: string) {
+    const cur = (await this.db.query('SELECT status FROM user_feedback WHERE id=$1', [id])).rows[0];
+    if (!cur) throw new NotFoundException({ code: 'FEEDBACK_NOT_FOUND', message: 'Retour introuvable.' });
+    if (cur.status !== status) {
+      await this.db.query(
+        `UPDATE user_feedback SET status=$2, updated_at=now(), status_updated_at=now(), status_updated_by=$3
+         WHERE id=$1`, [id, status, by.adminId]);
+      await this.audit.log({ adminId: by.adminId, username: by.username, ip }, 'FEEDBACK_STATUS_UPDATED', `feedback:${id}`,
+        { from: cur.status, to: status });
+    }
+    const row = (await this.db.query(
+      `SELECT f.id, f.category, f.description, f.status, f.created_at, f.updated_at,
+              f.status_updated_at, u.username AS status_updated_by
+       FROM user_feedback f LEFT JOIN admin_users u ON u.id = f.status_updated_by WHERE f.id=$1`, [id])).rows[0];
+    return { feedback: feedbackView(row) };
   }
 
   /** Vue agrégée uniquement : jamais de position individuelle (spec §14.2). Sépare réel et simulé. */

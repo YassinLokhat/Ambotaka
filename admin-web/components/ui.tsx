@@ -8,6 +8,7 @@ const tone: Record<string, string> = {
 export const toneFor = (v: string): string => ({
   DISPONIBLE: 'ok', DEGRADE: 'warn', INDISPONIBLE: 'danger', FAIBLE: 'muted', MOYEN: 'warn', ELEVE: 'danger', CRITIQUE: 'danger',
   OUVERT: 'danger', EN_COURS: 'warn', RESOLU: 'ok', CLOTURE: 'muted', DETECTE: 'signal', CONFIRME: 'danger', EXPIRE: 'muted',
+  NOUVEAU: 'signal', REJETE: 'muted',
   FLUIDE: 'ok', RALENTI: 'warn', CONGESTIONNE: 'danger', INCONNU: 'muted', CONFIRMEE: 'ok', ECHEC: 'danger',
 } as Record<string, string>)[v] ?? 'muted';
 

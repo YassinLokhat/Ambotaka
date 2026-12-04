@@ -166,6 +166,9 @@ export default function Home() {
           <Pressable onPress={() => router.push('/history')}><Text style={s.link}>Historique</Text></Pressable>
           <Pressable onPress={() => router.push('/privacy')}><Text style={s.link}>Confidentialité</Text></Pressable>
         </View>
+        <Pressable onPress={() => router.push('/feedback')}>
+          <Text style={s.feedbackLink}>Un problème avec l’application ?</Text>
+        </Pressable>
         <MapAttribution />
       </SafeAreaView>
     </View>
@@ -202,6 +205,7 @@ const s = StyleSheet.create({
   startOn: { backgroundColor: theme.accent, borderRadius: 14, padding: 14, alignItems: 'center' },
   startOnText: { color: '#111', fontWeight: '800', fontSize: 16 },
   link: { color: theme.accent, textAlign: 'center', fontWeight: '700', paddingVertical: 4 },
+  feedbackLink: { color: theme.muted, textAlign: 'center', fontSize: 12, textDecorationLine: 'underline', paddingBottom: 4 },
   fab: { position: 'absolute', right: 14, top: 120, backgroundColor: theme.panel, borderColor: theme.danger, borderWidth: 1, borderRadius: 24, paddingVertical: 10, paddingHorizontal: 16 },
   fabText: { color: theme.danger, fontWeight: '800' },
   toast: { position: 'absolute', left: 16, right: 16, top: 170, backgroundColor: theme.accent, borderRadius: 12, padding: 12 },
