@@ -6,6 +6,18 @@ export function formatDuration(s: number): string {
 export function formatDistance(m: number): string {
   return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
 }
-export function provenance(src: 'TRAFIC_RECENT' | 'DUREE_REFERENCE'): string {
-  return src === 'TRAFIC_RECENT' ? 'Estimation avec trafic récent' : 'Durée de référence · trafic non vérifié';
+/** Provenance de l'estimation (RM-24/RM-30/RM-31) : ne jamais présenter une référence comme une mesure. */
+export function routeProvenance(r: { estimationSource: string; estimationConfidence?: number }): string {
+  const label = provenance(r.estimationSource);
+  return r.estimationConfidence !== undefined && r.estimationConfidence > 0
+    ? `${label} · confiance ${Math.round(r.estimationConfidence * 100)} %`
+    : label;
+}
+export function provenance(src: string): string {
+  switch (src) {
+    case 'TRAFIC_RECENT': return 'Estimation avec trafic récent';
+    case 'PROFIL_HISTORIQUE': return 'Estimation d’après le profil historique';
+    case 'DUREE_REFERENCE': return 'Durée de référence · trafic non vérifié';
+    default: return 'Estimation indisponible';
+  }
 }

@@ -8,6 +8,7 @@ import { AuditService } from './audit.service';
 const RATIO_KEYS = new Set([
   'incident.confirmThreshold', 'reco.minGainRatio', 'reco.minConfidence', 'reco.minRouteMatch', 'reco.minTrafficConfidence',
   'reco.minIncidentConfidence', 'traffic.fluidRatio', 'traffic.slowRatio', 'monitor.errorRate',
+  'profiles.minConfidence',
 ]);
 
 @Injectable()
@@ -25,6 +26,9 @@ export class AdminConfigService {
     const current = new Map((await this.db.query('SELECT key, value FROM system_parameters WHERE key = ANY($1)', [keys])).rows.map((r) => [r.key, r.value]));
     for (const c of changes) {
       if (!current.has(c.key)) throw new UnprocessableEntityException({ code: 'UNKNOWN_PARAMETER', message: `Paramètre inconnu : ${c.key}` });
+      if (c.key === 'reco.incidentsEnabled' && c.value > 0) {
+        throw new UnprocessableEntityException({ code: 'MVP_INCIDENTS_DISABLED', message: 'RM-09 : les signalements ne peuvent pas influencer le calcul des itinéraires dans le MVP.' });
+      }
       if (RATIO_KEYS.has(c.key) && c.value > 1) throw new UnprocessableEntityException({ code: 'INVALID_VALUE', message: `${c.key} doit être compris entre 0 et 1.` });
     }
     const client = await this.db.pool.connect();

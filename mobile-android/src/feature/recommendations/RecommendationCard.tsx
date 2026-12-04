@@ -12,14 +12,21 @@ export function RecommendationCard({ rec, error, onAccept, onIgnore }: {
     return () => clearInterval(t);
   }, [rec.expiresAt]);
   const mins = Math.max(1, Math.round(rec.gainSeconds / 60));
+  const simulated = rec.trafficDataMode === 'SIMULE' || rec.reasons.some((r) => r.simulated === true);
+  const sourceLabel = rec.estimationSource === 'PROFIL_HISTORIQUE'
+    ? 'le profil historique de ce créneau'
+    : rec.estimationSource === 'TRAFIC_RECENT'
+      ? 'le trafic communautaire récent'
+      : 'la durée de référence du fournisseur';
 
   return (
     <View style={s.card}>
       <Text style={s.title}>Itinéraire plus rapide · −{mins} min</Text>
       <Text style={s.text}>{rec.motif}</Text>
       <Text style={s.meta}>
-        Confiance {Math.round(rec.confidence * 100)} % · durée du fournisseur ajustée par le trafic communautaire et les incidents · offre valable {left} s
+        Confiance {Math.round(rec.confidence * 100)} % · durée du fournisseur ajustée par {simulated ? 'le trafic simulé de démonstration' : sourceLabel} · offre valable {left} s
       </Text>
+      {simulated && <Text style={s.demo}>Démonstration : retards simulés, jamais présentés comme une mesure réelle.</Text>}
       {error && <Text style={s.error}>{error}</Text>}
       <View style={s.row}>
         <Pressable style={[s.btn, s.yes]} disabled={left === 0} onPress={onAccept}><Text style={s.yesText}>Changer d’itinéraire</Text></Pressable>
@@ -34,6 +41,7 @@ const s = StyleSheet.create({
   title: { color: theme.accent, fontWeight: '800', fontSize: 16 },
   text: { color: theme.text, fontSize: 14 },
   meta: { color: theme.muted, fontSize: 12 },
+  demo: { color: theme.accent, fontSize: 12, fontWeight: '700' },
   error: { color: theme.danger, fontSize: 13 },
   row: { flexDirection: 'row', gap: 10, marginTop: 4 },
   btn: { flex: 1, borderRadius: 12, padding: 12, alignItems: 'center' },

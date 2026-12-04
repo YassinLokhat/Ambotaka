@@ -1,37 +1,150 @@
 'use client';
-import { Badge, fmt, Notice, Panel, PageHeader, Stat, State } from '@/components/ui';
-import { useApi } from '@/lib/client';
+import { useState } from 'react';
+import { Badge, Button, fmt, Notice, Panel, PageHeader, Stat, State } from '@/components/ui';
+import { useAuth } from '@/lib/auth-context';
+import { api, ApiError, useApi } from '@/lib/client';
 
-interface Summary { freshSegmentsByState: Record<string, number>; networkSegments: number; lastComputedAt: string | null;
-  observationsLastHour: number; contributorsLastHour: number }
+interface Simulation { id: string; scenario: string; status: string; startedAt: string; lastTickAt: string | null; segmentsWritten: number }
+interface Summary {
+  freshSegmentsByState: Record<string, number>;
+  simulatedSegmentsByState?: Record<string, number>;
+  networkSegments: number;
+  lastComputedAt: string | null;
+  lastSimulatedAt?: string | null;
+  observationsLastHour: number;
+  contributorsLastHour: number;
+  simulation?: Simulation | null;
+}
+interface ProfilesStatus {
+  enabled: boolean; windowDays: number; minSamples: number; minConfidence: number;
+  total: number; usable: number; coverageSegments: number; lastComputedAt: string | null;
+  byDay: { dayOfWeek: number; total: number; usable: number }[];
+  lastRun: { id: string; status: string; windowDays: number; startedAt: string; finishedAt: string | null; profilesWritten: number; error: string | null } | null;
+}
+
+const STATES = ['FLUIDE', 'RALENTI', 'CONGESTIONNE', 'INCONNU'];
+const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+const totalOf = (m?: Record<string, number>) => Object.values(m ?? {}).reduce((a, b) => a + b, 0);
 
 export default function Traffic() {
+  const { can } = useAuth();
   const { data, error, loading, forbidden } = useApi<Summary>('traffic/summary', 30_000);
-  const total = data ? Object.values(data.freshSegmentsByState).reduce((a, b) => a + b, 0) : 0;
+  const profiles = useApi<ProfilesStatus>('traffic/profiles', 60_000);
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'danger'; text: string } | null>(null);
+  const [running, setRunning] = useState(false);
+  const realTotal = totalOf(data?.freshSegmentsByState);
+  const simTotal = totalOf(data?.simulatedSegmentsByState);
+  const simRunning = data?.simulation?.status === 'RUNNING';
+  const writable = can('admin.traffic.write');
+
+  async function recompute() {
+    setMsg(null); setRunning(true);
+    try {
+      const r = await api<{ profilesWritten: number; windowDays: number }>('traffic/profiles/recompute', { method: 'POST' });
+      setMsg({ kind: 'ok', text: `Recalcul terminé : ${r.profilesWritten} profil(s) écrit(s) sur ${r.windowDays} jours. Opération auditée.` });
+      await profiles.reload();
+    } catch (e) {
+      setMsg({ kind: 'danger', text: (e as ApiError).message });
+    } finally { setRunning(false); }
+  }
+
   return (
     <>
       <PageHeader title="Trafic agrégé" subtitle="Vue d’ensemble uniquement : la console n’affiche jamais de position individuelle." />
       <State loading={loading} error={error} forbidden={forbidden}>
         {data && (
           <div className="space-y-6">
-            {total === 0 && <Notice>Données insuffisantes : aucun tronçon n’atteint les seuils de publication. L’absence de mesure n’est jamais présentée comme une circulation fluide.</Notice>}
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {simRunning && (
+              <Notice kind="muted">
+                <strong>Simulation de démonstration active</strong> — les tronçons simulés ne sont pas des mesures réelles.
+                Ils restent séparés des données mesurées et ne comptent ni observations ni contributeurs.
+              </Notice>
+            )}
+            {realTotal === 0 && (
+              <Notice>
+                Aucune mesure réelle fraîche : les seuils de publication ne sont pas atteints.
+                {simTotal > 0 ? ' Les tronçons affichés ci-dessous sont issus de la simulation.' : ' L’absence de mesure n’est jamais présentée comme une circulation fluide.'}
+              </Notice>
+            )}
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
               <Stat label="Réseau importé" value={data.networkSegments} hint="tronçons" tone={data.networkSegments === 0 ? 'danger' : undefined} />
-              <Stat label="Tronçons mesurés" value={total} />
+              <Stat label="Tronçons mesurés" value={realTotal} hint="données réelles" />
+              <Stat label="Tronçons simulés" value={simTotal} hint={simRunning ? 'démonstration' : 'aucun run actif'} tone={simTotal > 0 ? 'warn' : undefined} />
               <Stat label="Observations (1 h)" value={data.observationsLastHour} />
               <Stat label="Contributeurs (1 h)" value={data.contributorsLastHour} />
             </div>
-            <Panel title="Répartition des tronçons frais">
+            <Panel title="Trafic réel — répartition des tronçons frais">
               <div className="flex flex-wrap items-center gap-6">
-                {['FLUIDE', 'RALENTI', 'CONGESTIONNE', 'INCONNU'].map((s) => (
+                {STATES.map((s) => (
                   <div key={s} className="flex items-center gap-3"><Badge value={s} /><span className="font-mono text-2xl font-bold">{data.freshSegmentsByState[s] ?? 0}</span></div>
                 ))}
               </div>
-              <p className="mt-4 font-mono text-xs text-muted">Dernier calcul : {fmt(data.lastComputedAt)}</p>
+              <p className="mt-4 font-mono text-xs text-muted">Dernier calcul réel : {fmt(data.lastComputedAt)}</p>
             </Panel>
+            {simTotal > 0 && (
+              <Panel title="Trafic simulé — démonstration" right={simRunning ? <Badge value="SIMULE" /> : undefined}>
+                <div className="flex flex-wrap items-center gap-6">
+                  {STATES.map((s) => (
+                    <div key={s} className="flex items-center gap-3"><Badge value={s} /><span className="font-mono text-2xl font-bold">{data.simulatedSegmentsByState?.[s] ?? 0}</span></div>
+                  ))}
+                </div>
+                <p className="mt-4 font-mono text-xs text-muted">
+                  Dernier tick simulé : {fmt(data.lastSimulatedAt)}
+                  {data.simulation ? ' · scénario ' + data.simulation.scenario : ''}
+                </p>
+              </Panel>
+            )}
           </div>
         )}
       </State>
+
+      {msg && <div className="mt-6"><Notice kind={msg.kind}>{msg.text}</Notice></div>}
+      <div className="mt-6">
+        <State loading={profiles.loading} error={profiles.error} forbidden={profiles.forbidden}>
+          {profiles.data && (
+            <Panel
+              title="Profils historiques — RM-25 à RM-31"
+              right={writable && (
+                <Button variant="primary" disabled={running || !profiles.data.enabled} onClick={recompute}>
+                  {running ? 'Recalcul…' : 'Recalculer maintenant'}
+                </Button>
+              )}
+            >
+              {!profiles.data.enabled && <Notice>Calcul désactivé par <code>profiles.enabled=0</code>.</Notice>}
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <Stat label="Profils stockés" value={profiles.data.total} hint={`${profiles.data.coverageSegments} tronçon(s)`} />
+                <Stat label="Profils exploitables" value={profiles.data.usable} hint={`confiance ≥ ${profiles.data.minConfidence} · ≥ ${profiles.data.minSamples} fenêtres`} tone={profiles.data.usable === 0 ? 'warn' : 'ok'} />
+                <Stat label="Fenêtre glissante" value={profiles.data.windowDays} hint="jours" />
+                <Stat label="Dernier calcul" value={profiles.data.lastComputedAt ? fmt(profiles.data.lastComputedAt) : 'jamais'} />
+              </div>
+              <p className="mt-4 text-xs text-muted">
+                Construits uniquement à partir des agrégats <strong>réels</strong> (<code>simulated=false</code>) :
+                la simulation de démonstration n’alimente jamais les profils. En démonstration pure, cette table reste vide.
+              </p>
+              {profiles.data.byDay.length > 0 && (
+                <table className="mt-4 w-full text-sm">
+                  <thead><tr className="border-b border-line text-left text-xs text-muted"><th className="py-2">Jour</th><th>Profils</th><th>Exploitables</th></tr></thead>
+                  <tbody>
+                    {profiles.data.byDay.map((d) => (
+                      <tr key={d.dayOfWeek} className="border-b border-line/60">
+                        <td className="py-1.5">{DAYS[d.dayOfWeek - 1] ?? d.dayOfWeek}</td>
+                        <td className="font-mono">{d.total}</td>
+                        <td className="font-mono">{d.usable}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {profiles.data.lastRun && (
+                <p className="mt-4 font-mono text-xs text-muted">
+                  Dernier run : {profiles.data.lastRun.status} · {profiles.data.lastRun.profilesWritten} profil(s) · démarré {fmt(profiles.data.lastRun.startedAt)}
+                  {profiles.data.lastRun.error ? ` · erreur : ${profiles.data.lastRun.error}` : ''}
+                </p>
+              )}
+            </Panel>
+          )}
+        </State>
+      </div>
     </>
   );
 }

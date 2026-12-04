@@ -24,10 +24,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export interface Place { id: string; name: string; address: string; lat: number; lon: number }
+export type EstimationSource = 'TRAFIC_RECENT' | 'PROFIL_HISTORIQUE' | 'DUREE_REFERENCE' | 'INDISPONIBLE';
 export interface RouteOption {
   id: string; distanceMeters: number; durationSeconds: number;
+  estimatedDurationSeconds?: number;
   geometry: { type: 'LineString'; coordinates: [number, number][] };
-  estimationSource: 'TRAFIC_RECENT' | 'DUREE_REFERENCE';
+  estimationSource: EstimationSource; estimationSources?: EstimationSource[];
+  estimationConfidence?: number; coverage?: number; dataInsufficient?: boolean;
+  trafficDataMode?: TrafficDataMode;
   steps?: { instruction: string; distanceMeters: number; location: [number, number] }[];
 }
 
@@ -57,8 +61,10 @@ export interface Recommendation {
   id: string; sessionId: string; createdAt: string; expiresAt: string;
   decision: 'EN_ATTENTE' | 'ACCEPTEE' | 'IGNOREE' | 'EXPIREE';
   gainSeconds: number; confidence: number; motif: string;
-  reasons: { kind: 'TRAFFIC' | 'INCIDENT'; label: string; delaySeconds: number }[];
-  estimationSource: string;
+  reasons: { kind: 'TRAFFIC' | 'PROFILE' | 'INCIDENT'; label: string; delaySeconds: number; simulated?: boolean }[];
+  estimationSource: EstimationSource; estimationSources?: EstimationSource[];
+  estimationConfidence?: number; estimationCoverage?: number; dataInsufficient?: boolean;
+  trafficDataMode?: TrafficDataMode;
   currentRoute: { durationSeconds: number; adjustedDurationSeconds: number };
   proposedRoute: {
     id: string; distanceMeters: number; durationSeconds: number; adjustedDurationSeconds: number;

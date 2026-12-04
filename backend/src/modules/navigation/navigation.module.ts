@@ -4,13 +4,14 @@ import { NavigationController } from './navigation.controller';
 import { MapboxGeocodingProvider, MapboxRoutingProvider } from './providers/mapbox.provider';
 import { TomTomGeocodingProvider, TomTomRoutingProvider } from './providers/tomtom.provider';
 import { GEOCODING_PROVIDER, ROUTING_PROVIDER } from './providers/types';
+import { EstimationService } from './estimation.service';
 import { RoutesService } from './routes.service';
 
 @Module({
   controllers: [NavigationController],
-  exports: [ROUTING_PROVIDER],
+  exports: [ROUTING_PROVIDER, EstimationService],
   providers: [
-    RoutesService,
+    RoutesService, EstimationService,
     {
       provide: ROUTING_PROVIDER,
       inject: [ConfigService],

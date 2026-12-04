@@ -1,4 +1,4 @@
-import { Body, Controller, DefaultValuePipe, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, DefaultValuePipe, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AdminConfigService } from './admin-config.service';
 import { AdminOpsService } from './admin-ops.service';
@@ -10,6 +10,7 @@ import {
   AuditQueryDto, CreateRoleDto, CreateUserDto, ModerateIncidentDto, UpdateConfigDto, UpdatePermissionDto, UpdateRoleDto, UpdateUserDto,
 } from './dto/admin.dto';
 import { ParametersService } from '../../shared/parameters/parameters.service';
+import { HistoricalProfilesService } from '../profiles/historical-profiles.service';
 
 @ApiTags('admin')
 @Controller('admin')
@@ -18,6 +19,7 @@ export class AdminController {
   constructor(
     private readonly users: AdminUsersService, private readonly config: AdminConfigService, private readonly ops: AdminOpsService,
     private readonly audit: AuditService, private readonly params: ParametersService,
+    private readonly profiles: HistoricalProfilesService,
   ) {}
 
   @Get('users') @RequirePermissions('admin.users.read') listUsers() { return this.users.listUsers(); }
@@ -58,6 +60,14 @@ export class AdminController {
   }
 
   @Get('traffic/summary') @RequirePermissions('admin.traffic.read') traffic() { return this.ops.trafficSummary(); }
+  @Get('traffic/profiles') @RequirePermissions('admin.traffic.read') profilesStatus() { return this.profiles.status(); }
+  @Post('traffic/profiles/recompute') @HttpCode(200) @RequirePermissions('admin.traffic.write')
+  async recomputeProfiles(@CurrentAdmin() a: AdminPrincipal, @Req() r: any) {
+    const result = await this.profiles.recompute();
+    await this.audit.log({ adminId: a.adminId, username: a.username, ip: r.ip }, 'PROFILE_RECOMPUTE', 'historical_profiles',
+      { runId: result.runId, profilesWritten: result.profilesWritten, windowDays: result.windowDays });
+    return result;
+  }
   @Get('privacy/deletions') @RequirePermissions('admin.privacy.read')
   async deletions() { return this.ops.deletionsSummary((await this.params.get())['monitor.deletionStuckHours']); }
 }

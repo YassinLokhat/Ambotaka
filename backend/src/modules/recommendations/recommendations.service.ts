@@ -3,13 +3,13 @@ import {
 } from '@nestjs/common';
 import { ErasureRegistry } from '../privacy/erasure';
 import { DatabaseService } from '../../shared/database/database.service';
-import { ParametersService } from '../../shared/parameters/parameters.service';
+import { AppParams, ParametersService } from '../../shared/parameters/parameters.service';
+import { EstimationService } from '../navigation/estimation.service';
+import { RouteEstimation } from '../navigation/estimation.types';
 import { ProviderUnavailableError, ROUTING_PROVIDER, RouteResult, RoutingProvider } from '../navigation/providers/types';
 import { EvaluateDto } from './dto/recommendations.dto';
-import { overlapFraction, Pt, routeHash } from './geo';
-import {
-  decide, directionMatches, Evidence, formatMotif, MinIntervalLimiter, trafficDelaySeconds,
-} from './reco-logic';
+import { overlapFraction, routeHash } from './geo';
+import { decide, Evidence, formatMotif, MinIntervalLimiter } from './reco-logic';
 
 const TYPE_FR: Record<string, string> = {
   ACCIDENT: 'Accident', EMBOUTEILLAGE: 'Embouteillage', ROUTE_BLOQUEE: 'Route bloquée', TRAVAUX: 'Travaux', DANGER: 'Danger', AUTRE: 'Incident',
@@ -30,6 +30,7 @@ export class RecommendationsService implements OnModuleInit {
     private readonly params: ParametersService,
     @Inject(ROUTING_PROVIDER) private readonly routing: RoutingProvider,
     private readonly registry: ErasureRegistry,
+    private readonly estimation: EstimationService,
   ) {}
 
   onModuleInit() {
@@ -37,43 +38,14 @@ export class RecommendationsService implements OnModuleInit {
       (await this.db.query('DELETE FROM route_recommendations WHERE installation_id=$1', [installationId])).rowCount ?? 0);
   }
 
-  /** Retards estimés sur un itinéraire à partir du trafic communautaire frais et des incidents fiables (REC-001). */
-  private async evidenceFor(route: RouteResult, userPos: Pt, p: Awaited<ReturnType<ParametersService['get']>>): Promise<Evidence[]> {
+  /**
+   * RM-09 / décision D3 : les signalements ne modifient pas le calcul des itinéraires dans le MVP.
+   * Le code reste présent pour la suite, mais le paramètre est désactivé et l'administration refuse
+   * toute activation.
+   */
+  private async incidentsFor(route: RouteResult, p: AppParams): Promise<Evidence[]> {
+    if (p['reco.incidentsEnabled'] <= 0) return [];
     const geojson = JSON.stringify(route.geometry);
-    const routeAvgKph = route.durationSeconds > 0 ? (route.distanceMeters / route.durationSeconds) * 3.6 : 30;
-    const evidence: Evidence[] = [];
-
-    const traffic = await this.db.query(
-      `WITH r AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g),
-            latest AS (SELECT DISTINCT ON (segment_id, direction) * FROM traffic_statistics
-                       WHERE valid_until > now() AND confidence >= $2
-                       ORDER BY segment_id, direction, window_start DESC)
-       SELECT t.direction, t.mean_speed_kph, t.confidence, s.free_flow_kph,
-              ST_Length(s.geom::geography) AS seg_len,
-              degrees(ST_Azimuth(ST_StartPoint(s.geom), ST_EndPoint(s.geom))) AS seg_az,
-              degrees(ST_Azimuth(ST_LineInterpolatePoint(r.g, GREATEST(l.f - 0.002, 0)),
-                                 ST_LineInterpolatePoint(r.g, LEAST(l.f + 0.002, 1)))) AS route_az
-       FROM r, latest t JOIN road_segments s ON s.id = t.segment_id
-       CROSS JOIN LATERAL (SELECT ST_LineLocatePoint(r.g, ST_LineInterpolatePoint(s.geom, 0.5)) AS f) l
-       WHERE ST_DWithin(s.geom::geography, r.g::geography, 12)
-         AND ST_DWithin(ST_StartPoint(s.geom)::geography, r.g::geography, 20)
-         AND ST_DWithin(ST_EndPoint(s.geom)::geography, r.g::geography, 20)`,
-      [geojson, p['reco.minTrafficConfidence']]);
-
-    let delay = 0, lenKm = 0, wConf = 0, wSpeed = 0;
-    for (const row of traffic.rows) {
-      if (!directionMatches(row.direction, row.seg_az, row.route_az)) continue;
-      const d = trafficDelaySeconds(row, routeAvgKph);
-      if (d <= 0) continue;
-      delay += d; lenKm += row.seg_len / 1000; wConf += d * row.confidence; wSpeed += d * row.mean_speed_kph;
-    }
-    if (delay > 0) {
-      evidence.push({
-        kind: 'TRAFFIC', delaySeconds: delay, confidence: wConf / delay,
-        label: `Ralentissements mesurés par d’autres conducteurs sur ${lenKm.toFixed(1)} km (environ ${Math.round(wSpeed / delay)} km/h)`,
-      });
-    }
-
     const inc = await this.db.query(
       `WITH r AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g)
        SELECT i.type, i.status, i.confidence,
@@ -82,6 +54,7 @@ export class RecommendationsService implements OnModuleInit {
        WHERE i.status IN ('DETECTE','CONFIRME','EN_COURS') AND i.expires_at > now() AND i.confidence >= $2
          AND ST_DWithin(i.geom::geography, r.g::geography, 40)`,
       [geojson, p['reco.minIncidentConfidence']]);
+    const evidence: Evidence[] = [];
     for (const i of inc.rows) {
       const pen = p[`reco.penalty.${i.type}` as keyof typeof p] as number | undefined;
       if (!pen) continue;
@@ -126,14 +99,16 @@ export class RecommendationsService implements OnModuleInit {
     const current = best.c;
     const alternatives = candidates.filter((c) => c !== current);
 
-    const userPos: Pt = [dto.position.lon, dto.position.lat];
-    const curEv = await this.evidenceFor(current, userPos, p);
+    // Même méthode pour l'itinéraire courant et toutes les alternatives : trafic récent, puis profil, puis référence.
+    const curEst = await this.estimation.estimate(current);
+    const curEv = [...curEst.evidence, ...(await this.incidentsFor(current, p))];
     const curAdj = current.durationSeconds + curEv.reduce((s, e) => s + e.delaySeconds, 0);
-    let bestAlt: { r: RouteResult; adj: number } | null = null;
+    let bestAlt: { r: RouteResult; adj: number; est: RouteEstimation } | null = null;
     for (const alt of alternatives) {
-      const ev = await this.evidenceFor(alt, userPos, p);
-      const adj = alt.durationSeconds + ev.reduce((s, e) => s + e.delaySeconds, 0);
-      if (!bestAlt || adj < bestAlt.adj) bestAlt = { r: alt, adj };
+      const altEst = await this.estimation.estimate(alt);
+      const altEv = [...altEst.evidence, ...(await this.incidentsFor(alt, p))];
+      const adj = alt.durationSeconds + altEv.reduce((s, e) => s + e.delaySeconds, 0);
+      if (!bestAlt || adj < bestAlt.adj) bestAlt = { r: alt, adj, est: altEst };
     }
     const verdict = decide(curAdj, bestAlt!.adj, curEv, p);
     if (!verdict.ok) return { recommendation: null, reason: verdict.reason };
@@ -153,15 +128,34 @@ export class RecommendationsService implements OnModuleInit {
        VALUES ($1,$2, now() + make_interval(secs => $3), $4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
       [installationId, dto.sessionId, p['reco.ttlSeconds'], Math.round(current.durationSeconds), Math.round(curAdj),
        Math.round(bestAlt!.r.durationSeconds), Math.round(bestAlt!.adj), verdict.gain, verdict.confidence, motif,
-       JSON.stringify(curEv.map((e) => ({ kind: e.kind, label: e.label, delaySeconds: Math.round(e.delaySeconds) }))), hash]);
+       JSON.stringify(curEv.map((e) => ({ kind: e.kind, label: e.label, delaySeconds: Math.round(e.delaySeconds), ...(e.simulated ? { simulated: true } : {}) }))), hash]);
 
     const rec = view(ins.rows[0]);
+    const trafficDataMode = curEst.trafficDataMode;
     return {
       reason: null,
+      trafficDataMode,
       recommendation: {
         ...rec,
-        estimationSource: 'DUREE_REFERENCE_AJUSTEE', // durée fournisseur + retards estimés (trafic communautaire, incidents)
-        proposedRoute: { ...rec.proposedRoute, id: bestAlt!.r.id, distanceMeters: bestAlt!.r.distanceMeters, geometry: bestAlt!.r.geometry, steps: bestAlt!.r.steps },
+        estimationSource: curEst.estimationSource,
+        estimationSources: curEst.estimationSources,
+        estimationConfidence: curEst.confidence,
+        estimationCoverage: curEst.coverage,
+        dataInsufficient: curEst.dataInsufficient,
+        trafficDataMode,
+        currentRoute: {
+          ...rec.currentRoute,
+          estimationSource: curEst.estimationSource,
+          estimationConfidence: curEst.confidence,
+          coverage: curEst.coverage,
+        },
+        proposedRoute: {
+          ...rec.proposedRoute, id: bestAlt!.r.id, distanceMeters: bestAlt!.r.distanceMeters,
+          geometry: bestAlt!.r.geometry, steps: bestAlt!.r.steps,
+          estimationSource: bestAlt!.est.estimationSource,
+          estimationConfidence: bestAlt!.est.confidence,
+          coverage: bestAlt!.est.coverage,
+        },
       },
     };
   }

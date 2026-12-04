@@ -10,9 +10,11 @@ import { AdminUsersService } from './admin-users.service';
 import { AdminController } from './admin.controller';
 import { AdminGuard } from './admin.guard';
 import { AuditService } from './audit.service';
+import { ProfilesModule } from '../profiles/profiles.module';
 
 @Module({
   imports: [
+    ProfilesModule,
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (c: ConfigService) => {

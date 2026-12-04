@@ -94,12 +94,10 @@ d('Recommandations (PostgreSQL/PostGIS)', () => {
     expect((await evaluate(inst()).expect(200)).body.reason).toBe('NO_DATA');
   });
 
-  it('prend en compte une route bloquée signalée sur l’itinéraire courant', async () => {
+  it('n’utilise pas les signalements dans le calcul (RM-09, décision D3)', async () => {
     await db.query(`INSERT INTO incidents (type, status, geom, confidence, reporter_count, expires_at)
       VALUES ('ROUTE_BLOQUEE','CONFIRME', ST_SetSRID(ST_MakePoint(47.52, ${LAT0 + 7 * STEP}),4326), 1, 3, now() + interval '30 min')`);
-    const r = (await evaluate(inst()).expect(200)).body.recommendation;
-    expect(r.reasons[0]).toMatchObject({ kind: 'INCIDENT' });
-    expect(r.motif).toMatch(/Route bloquée confirmé|Route bloquée confirmée|Route bloquée/);
+    expect((await evaluate(inst()).expect(200)).body).toEqual({ recommendation: null, reason: 'NO_DATA' });
   });
 
   it('ne compare pas si l’itinéraire courant est introuvable parmi les candidats', async () => {

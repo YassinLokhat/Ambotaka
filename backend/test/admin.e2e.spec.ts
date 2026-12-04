@@ -195,6 +195,13 @@ d('Administration et supervision (PostgreSQL)', () => {
       await api().patch('/admin/configuration').set(as(sa.access)).send({ changes: [{ key: 'incident.matchRadiusMeters', value: before }] }).expect(200);
     });
 
+    it('refuse d’activer les signalements dans le calcul (RM-09, décision D3)', async () => {
+      const sa = await token('SUPER_ADMIN');
+      const res = await api().patch('/admin/configuration').set(as(sa.access))
+        .send({ changes: [{ key: 'reco.incidentsEnabled', value: 1 }] }).expect(422);
+      expect(res.body.code).toBe('MVP_INCIDENTS_DISABLED');
+    });
+
     it('valide : clé inconnue, proportion > 1, et reste atomique', async () => {
       const sa = await token('SUPER_ADMIN');
       const cur = (await app.get(ParametersService).get())['incident.matchRadiusMeters'];
