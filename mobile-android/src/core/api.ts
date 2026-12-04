@@ -41,11 +41,12 @@ export interface Incident {
   myResponse?: null | 'REPORTER' | 'CONFIRMATION' | 'CONTESTATION';
 }
 
+export type TrafficDataMode = 'REEL' | 'SIMULE' | 'MIXTE' | 'AUCUNE';
 export interface TrafficSegment {
   segmentId: string; direction: number; name: string | null;
   geometry: { type: 'LineString'; coordinates: [number, number][] };
   state: 'FLUIDE' | 'RALENTI' | 'CONGESTIONNE' | 'INCONNU'; meanSpeedKph: number; sampleCount: number;
-  confidence: number; source: string; observedAt: string; computedAt: string; validUntil: string;
+  confidence: number; source: string; simulated?: boolean; observedAt: string; computedAt: string; validUntil: string;
 }
 export interface ObservationPayload {
   clientObsId: string; observedAt: string; lat: number; lon: number;
@@ -82,7 +83,7 @@ export const api = {
   decideRecommendation: (id: string, decision: 'ACCEPTEE' | 'IGNOREE') =>
     request<{ recommendation: Recommendation }>(`/recommendations/${id}/decision`, { method: 'PATCH', body: JSON.stringify({ decision }) }),
   getTraffic: (lat: number, lon: number, radiusMeters = 3000) =>
-    request<{ status: 'OK' | 'DONNEES_INSUFFISANTES'; segments: TrafficSegment[] }>(`/traffic?lat=${lat}&lon=${lon}&radiusMeters=${radiusMeters}`),
+    request<{ status: 'OK' | 'DONNEES_INSUFFISANTES'; dataMode: TrafficDataMode; segments: TrafficSegment[] }>(`/traffic?lat=${lat}&lon=${lon}&radiusMeters=${radiusMeters}`),
   setStatisticsConsent: (granted: boolean, policyVersion: string) =>
     request<{ statistics: { granted: boolean | null } }>('/consents/statistics', { method: 'PUT', body: JSON.stringify({ granted, policyVersion }) }),
   postObservations: (observations: ObservationPayload[]) =>

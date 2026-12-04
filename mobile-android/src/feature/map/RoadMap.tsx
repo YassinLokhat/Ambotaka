@@ -53,7 +53,7 @@ export function RoadMap({ user, destination, routes, selectedId, onPressMap, fol
   );
   const trafficShape = useMemo(
     () => ({ type: 'FeatureCollection' as const,
-      features: traffic.map((t) => ({ type: 'Feature' as const, properties: { state: t.state }, geometry: t.geometry })) }),
+      features: traffic.map((t) => ({ type: 'Feature' as const, properties: { state: t.state, simulated: t.simulated === true }, geometry: t.geometry })) }),
     [traffic],
   );
   const dest = useMemo(
@@ -74,8 +74,13 @@ export function RoadMap({ user, destination, routes, selectedId, onPressMap, fol
       />
       {user ? <UserLocation visible /> : null}
       <ShapeSource id="traffic" shape={trafficShape}>
-        <LineLayer id="traffic-line" style={{
+        <LineLayer id="traffic-real" filter={['!=', ['get', 'simulated'], true]} style={{
           lineWidth: 4, lineOpacity: 0.9,
+          lineColor: ['match', ['get', 'state'], 'FLUIDE', '#2ECC71', 'RALENTI', '#FFA500', 'CONGESTIONNE', '#E53935', '#6B7280'],
+        }} />
+        {/* Simulé : pointillés et opacité réduite, pour ne jamais ressembler à une mesure terrain. */}
+        <LineLayer id="traffic-simulated" filter={['==', ['get', 'simulated'], true]} style={{
+          lineWidth: 4, lineOpacity: 0.6, lineDasharray: [2, 2],
           lineColor: ['match', ['get', 'state'], 'FLUIDE', '#2ECC71', 'RALENTI', '#FFA500', 'CONGESTIONNE', '#E53935', '#6B7280'],
         }} />
       </ShapeSource>

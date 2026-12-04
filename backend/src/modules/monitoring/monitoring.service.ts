@@ -39,10 +39,11 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     const p = await this.params.get();
     const r = (await this.db.query(
       `SELECT (SELECT count(*)::int FROM gps_observations WHERE received_at > now() - interval '10 minutes') AS recent_obs,
-              (SELECT extract(epoch FROM now() - max(computed_at)) FROM traffic_statistics) AS agg_lag,
+              -- Les agrégats simulés ne doivent jamais masquer une panne de l'agrégation réelle.
+              (SELECT extract(epoch FROM now() - max(computed_at)) FROM traffic_statistics WHERE simulated = false) AS agg_lag,
               (SELECT count(*)::int FROM deletion_requests WHERE status <> 'CONFIRMEE' AND created_at < now() - make_interval(hours => $1)) AS stuck,
               (SELECT count(*)::int FROM incidents WHERE status IN ('DETECTE','CONFIRME','EN_COURS') AND expires_at > now()) AS active_inc,
-              (SELECT count(*)::int FROM (SELECT DISTINCT segment_id, direction FROM traffic_statistics WHERE valid_until > now()) x) AS fresh_seg`,
+              (SELECT count(*)::int FROM (SELECT DISTINCT segment_id, direction FROM traffic_statistics WHERE valid_until > now() AND simulated = false) x) AS fresh_seg`,
       [p['monitor.deletionStuckHours']])).rows[0];
     return {
       ...base, recentObservations: r.recent_obs, aggregationLagSeconds: r.agg_lag === null ? null : Number(r.agg_lag),

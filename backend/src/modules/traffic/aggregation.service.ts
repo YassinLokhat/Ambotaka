@@ -44,7 +44,9 @@ export class AggregationService implements OnModuleInit, OnModuleDestroy {
          ON CONFLICT (segment_id, direction, window_start) DO UPDATE SET
            mean_speed_kph=EXCLUDED.mean_speed_kph, median_speed_kph=EXCLUDED.median_speed_kph,
            sample_count=EXCLUDED.sample_count, contributor_count=EXCLUDED.contributor_count,
-           confidence=EXCLUDED.confidence, state=EXCLUDED.state, computed_at=now()`,
+           confidence=EXCLUDED.confidence, state=EXCLUDED.state, computed_at=now(),
+           -- Une mesure réelle reprend toujours la main sur une ligne simulée de la même fenêtre.
+           source='CROWDSOURCED_GPS', simulated=false, simulation_run_id=NULL`,
         [r.segment_id, r.direction, r.window_start, win, r.mean, r.median, r.samples, r.contributors,
          trafficConfidence(r.contributors, r.samples, p), classify(r.mean, r.free_flow_kph, p), p['traffic.validityMinutes']]);
     }
