@@ -6,7 +6,10 @@ const fs = require('fs');
 const { Client } = require('pg');
 
 const FREE_FLOW = { motorway: 90, trunk: 70, primary: 50, secondary: 40, tertiary: 35, unclassified: 30,
-  residential: 25, living_street: 15, service: 15 };
+  residential: 25, living_street: 15, service: 15,
+  // Bretelles : même ordre de grandeur que la classe parente, sans quoi elles resteraient sans vitesse de référence.
+  motorway_link: 45, trunk_link: 40, primary_link: 35, secondary_link: 35, tertiary_link: 30,
+  road: 20 };
 
 (async () => {
   const [file, maxLenArg] = process.argv.slice(2);
@@ -22,10 +25,10 @@ const FREE_FLOW = { motorway: 90, trunk: 70, primary: 50, secondary: 40, tertiar
     if (!g || !['LineString', 'MultiLineString'].includes(g.type)) continue;
     const props = f.properties || {};
     const lines = g.type === 'LineString' ? [g.coordinates] : g.coordinates;
-    const ext = String(props['@id'] ?? props.id ?? f.id ?? `f${i}`);
+    const ext = String(props['@id'] ?? props.id ?? props.osm_id ?? f.id ?? `f${i}`);
     const hw = props.highway;
     const oneway = ['yes', '1', 'true'].includes(String(props.oneway));
-    const ff = FREE_FLOW[hw] ?? null;
+    const ff = props.free_flow_kph ?? FREE_FLOW[hw] ?? null;
     ways++;
     for (const [li, coords] of lines.entries()) {
       const res = await client.query(
