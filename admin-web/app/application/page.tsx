@@ -122,6 +122,10 @@ export default function ApplicationPage() {
   const [apiChecking, setApiChecking] = useState(true);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [incidentResponding, setIncidentResponding] = useState(false);
   const [navigationActive, setNavigationActive] = useState(false);
   const [navigationStartedAt, setNavigationStartedAt] = useState<number | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
@@ -199,11 +203,12 @@ export default function ApplicationPage() {
     if (query.trim().length < 2 || !installationId || destination?.name === query.trim()) {
       setSuggestions([]);
       setSearchError('');
+      setSearching(false);
       return;
     }
     let cancelled = false;
+    setSearching(true);
     const timer = window.setTimeout(async () => {
-      setSearching(true);
       setSearchError('');
       try {
         const result = await apiRequest<{ places: Place[] }>(
@@ -232,9 +237,11 @@ export default function ApplicationPage() {
     if (!destination || !installationId) {
       setRoutes([]);
       setSelectedRouteId(null);
+      setRouteLoading(false);
       return;
     }
     let cancelled = false;
+    setRouteLoading(true);
     const searchRoutes = async () => {
       try {
         const result = await apiRequest<{ routes: RouteOption[] }>('routes/search', installationId, {
@@ -252,6 +259,8 @@ export default function ApplicationPage() {
         setRoutes(demo);
         setSelectedRouteId(demo[0].id);
         setApiOnline(false);
+      } finally {
+        if (!cancelled) setRouteLoading(false);
       }
     };
     void searchRoutes();
@@ -263,6 +272,17 @@ export default function ApplicationPage() {
     const timer = window.setTimeout(() => setToast(''), 3500);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (!reportOpen && !selectedIncidentId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setReportOpen(false);
+      setSelectedIncidentId(null);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [reportOpen, selectedIncidentId]);
 
   function chooseDestination(place: Place) {
     setDestination(place);
@@ -282,17 +302,26 @@ export default function ApplicationPage() {
   }
 
   function locateMe() {
+    if (locating) return;
     if (!navigator.geolocation) {
       setToast('La géolocalisation n’est pas disponible dans ce navigateur.');
       return;
     }
+    setLocating(true);
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
         setOrigin({ lat: coords.latitude, lon: coords.longitude });
         setOriginLabel('Ma position');
+        setLocating(false);
       },
-      () => setToast('Position refusée ou indisponible. Le point de démonstration est conservé.'),
-      { enableHighAccuracy: true, timeout: 10000 },
+      (error) => {
+        setLocating(false);
+        const message = error.code === error.PERMISSION_DENIED
+          ? 'Autorisez la localisation dans votre navigateur pour utiliser votre position.'
+          : 'Position indisponible. Vérifiez le signal GPS puis réessayez.';
+        setToast(message);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
     );
   }
 
@@ -322,10 +351,12 @@ export default function ApplicationPage() {
 
   async function submitReport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (reportSubmitting) return;
     if (originLabel !== 'Ma position') {
       setToast('Utilise ta position réelle avant d’envoyer un signalement.');
       return;
     }
+    setReportSubmitting(true);
     try {
       const result = await apiRequest<{ incident: Incident }>('reports', installationId, {
         method: 'POST',
@@ -339,6 +370,8 @@ export default function ApplicationPage() {
     } catch (error) {
       setApiOnline(false);
       setToast(error instanceof Error ? `Signalement non transmis : ${error.message}` : 'Signalement non transmis. Vérifiez la connexion.');
+    } finally {
+      setReportSubmitting(false);
     }
   }
 
@@ -375,7 +408,8 @@ export default function ApplicationPage() {
   }
 
   async function respondToIncident(kind: 'CONFIRMATION' | 'CONTESTATION') {
-    if (!selectedIncidentId) return;
+    if (!selectedIncidentId || incidentResponding) return;
+    setIncidentResponding(true);
     try {
       const result = await apiRequest<{ incident: Incident }>(`incidents/${selectedIncidentId}/confirmations`, installationId, {
         method: 'POST', body: JSON.stringify({ kind }),
@@ -385,7 +419,14 @@ export default function ApplicationPage() {
       setApiOnline(true);
     } catch (error) {
       setToast(error instanceof Error ? error.message : 'Réponse non transmise.');
+    } finally {
+      setIncidentResponding(false);
     }
+  }
+
+  function cancelNavigation() {
+    setNavigationActive(false);
+    setNavigationStartedAt(null);
   }
 
   const tabs: { id: Tab; label: string; icon: typeof MapIcon }[] = [
@@ -403,12 +444,12 @@ export default function ApplicationPage() {
         </a>
         <nav className={styles.tabs} aria-label="Navigation principale">
           {tabs.map(({ id, label, icon: Icon }) => (
-            <button key={id} type="button" className={`${styles.tab} ${tab === id ? styles.tabActive : ''}`} onClick={() => setTab(id)}>
+            <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} className={`${styles.tab} ${tab === id ? styles.tabActive : ''}`} onClick={() => setTab(id)}>
               <Icon size={16} /><span>{label}</span>
             </button>
           ))}
         </nav>
-        <div className={`${styles.connection} ${apiOnline ? styles.connectionOnline : ''}`}>
+        <div className={`${styles.connection} ${apiOnline ? styles.connectionOnline : ''}`} role="status" aria-live="polite">
           {apiChecking ? <LoaderCircle size={14} className={styles.connectionSpinner} /> : apiOnline ? <Check size={14} /> : <WifiOff size={14} />}
           {apiChecking ? 'Connexion à l’API…' : apiOnline ? 'API connectée' : 'Mode démo'}
         </div>
@@ -422,9 +463,12 @@ export default function ApplicationPage() {
                 <section className={styles.navigationPanel}>
                   <div className={styles.eyebrow}>APERÇU NAVIGATEUR</div>
                   <div className={styles.navDestination}><Navigation size={20} /><span>Vers {destination.name}</span></div>
-                  <p className={styles.navHint}>La navigation GPS en temps réel est disponible dans l’application mobile.</p>
+                  <p className={styles.navHint}>Aperçu de trajet uniquement. Le guidage GPS en temps réel est disponible dans l’application mobile.</p>
                   <div className={styles.navStats}><strong>{formatDuration(selectedRoute.durationSeconds)}</strong><span>{formatDistance(selectedRoute.distanceMeters)}</span></div>
-                  <button type="button" className={styles.primaryButton} onClick={finishNavigation}><Check size={17} /> Terminer l’aperçu</button>
+                  <div className={styles.navigationActions}>
+                    <button type="button" className={styles.primaryButton} onClick={finishNavigation}><Check size={17} /> Enregistrer l’aperçu</button>
+                    <button type="button" className={styles.cancelButton} onClick={cancelNavigation}>Annuler</button>
+                  </div>
                 </section>
               ) : (
                 <>
@@ -435,17 +479,23 @@ export default function ApplicationPage() {
                   <div className={styles.originRow}>
                     <span className={styles.originDot} />
                     <div><small>Départ</small><strong>{originLabel}</strong></div>
-                    <button className={styles.iconButton} type="button" onClick={locateMe} aria-label="Utiliser ma position" title="Utiliser ma position"><LocateFixed size={18} /></button>
+                    <button className={styles.iconButton} type="button" onClick={locateMe} disabled={locating} aria-label="Utiliser ma position" title="Utiliser ma position">
+                      {locating ? <LoaderCircle size={18} className={styles.connectionSpinner} /> : <LocateFixed size={18} />}
+                    </button>
                   </div>
-                  <div className={styles.searchWrap}>
-                    <Search className={styles.searchIcon} size={18} />
-                    <input
-                      aria-label="Destination"
-                      value={query}
-                      onChange={(event) => { setQuery(event.target.value); setDestination(null); setRoutes([]); setSuggestions([]); }}
-                      placeholder="Où allez-vous ?"
-                    />
-                    {query && <button type="button" className={styles.clearButton} onClick={clearDestination} aria-label="Effacer la destination"><X size={16} /></button>}
+                  <div className={styles.searchGroup}>
+                    <label className={styles.searchLabel} htmlFor="destination-search">Destination</label>
+                    <div className={styles.searchWrap}>
+                      <Search className={styles.searchIcon} size={18} aria-hidden="true" />
+                      <input
+                        id="destination-search"
+                        value={query}
+                        onChange={(event) => { setQuery(event.target.value); setDestination(null); setRoutes([]); setSuggestions([]); }}
+                        placeholder="Où allez-vous ?"
+                        autoComplete="off"
+                      />
+                      {query && <button type="button" className={styles.clearButton} onClick={clearDestination} aria-label="Effacer la destination"><X size={16} /></button>}
+                    </div>
                   </div>
 
                   {suggestions.length > 0 && (
@@ -460,24 +510,30 @@ export default function ApplicationPage() {
                       ))}
                     </div>
                   )}
+                  {searching && suggestions.length === 0 && <p className={styles.searchStatus} role="status"><LoaderCircle size={14} className={styles.connectionSpinner} />Recherche de lieux…</p>}
+                  {!searching && query.trim().length >= 2 && suggestions.length === 0 && !searchError && (
+                    <p className={styles.searchEmpty} role="status">Aucun lieu trouvé. Essayez un autre nom ou choisissez un point sur la carte.</p>
+                  )}
                   {searchError && <p className={styles.searchNotice} role="status">{searchError}</p>}
 
                   {destination && (
                     <section className={styles.routeSection}>
-                      <div className={styles.sectionTitle}><h2>Itinéraires</h2><span>{routes.length || '…'}</span></div>
-                      {routes.length === 0 && <p className={styles.loadingRoutes}>Calcul des itinéraires…</p>}
+                      <div className={styles.sectionTitle}><h2>Itinéraires</h2><span>{routeLoading ? '…' : routes.length}</span></div>
+                      {routeLoading && routes.length === 0 && <p className={styles.searchStatus} role="status"><LoaderCircle size={14} className={styles.connectionSpinner} />Calcul des itinéraires…</p>}
+                      {!routeLoading && routes.length === 0 && <p className={styles.searchEmpty} role="status">Aucun itinéraire disponible pour cette destination.</p>}
                       {routes.map((route, index) => (
-                        <button key={route.id} type="button" className={`${styles.routeOption} ${selectedRouteId === route.id ? styles.routeSelected : ''}`} onClick={() => setSelectedRouteId(route.id)}>
-                          <span className={styles.routeRadio}>{selectedRouteId === route.id && <span />}</span>
+                        <button key={route.id} type="button" aria-pressed={selectedRouteId === route.id} className={`${styles.routeOption} ${selectedRouteId === route.id ? styles.routeSelected : ''}`} onClick={() => setSelectedRouteId(route.id)}>
+                          <span className={styles.routeRadio} aria-hidden="true">{selectedRouteId === route.id && <span />}</span>
                           <span className={styles.routeDetails}>
                             <strong>{formatDuration(route.durationSeconds)}</strong>
-                            <small>{formatDistance(route.distanceMeters)} · {index === 0 ? 'Le plus rapide' : 'Alternative'}</small>
+                            <small>{formatDistance(route.distanceMeters)} · {index === 0 ? 'Le plus rapide' : 'Alternative'}{route.estimationSource === 'DEMO' ? ' · estimation démo' : ''}</small>
                           </span>
-                          <span className={styles.routeTag}>
+                          <span className={`${styles.routeTag} ${route.estimationSource === 'DEMO' ? styles.routeTagDemo : ''}`}>
                             {route.estimationSource === 'DEMO' ? 'DÉMO' : route.estimationSource === 'TRAFIC_RECENT' ? 'TRAFIC MESURÉ' : 'DURÉE DE RÉFÉRENCE'}
                           </span>
                         </button>
                       ))}
+                      {selectedRoute?.estimationSource === 'DEMO' && <p className={styles.demoNotice}>Itinéraire indicatif : le service de calcul est indisponible.</p>}
                       {selectedRoute && <button type="button" className={styles.primaryButton} onClick={() => { setNavigationActive(true); setNavigationStartedAt(Date.now()); }}><Navigation size={17} /> Démarrer l’aperçu</button>}
                     </section>
                   )}
@@ -486,8 +542,10 @@ export default function ApplicationPage() {
                   <div className={styles.sidebarSpacer} />
                   <button type="button" className={styles.reportButton} onClick={() => setReportOpen(true)}><TriangleAlert size={17} /> Signaler un incident</button>
                   <section className={styles.nearbyIncidents}>
-                    <div className={styles.sectionTitle}><h2>Incidents proches</h2><span>{incidents.length}</span></div>
-                    {incidents.length === 0 ? (
+                    <div className={styles.sectionTitle}><h2>Incidents proches</h2><span>{apiChecking ? '…' : incidents.length}</span></div>
+                    {apiChecking && incidents.length === 0 ? (
+                      <p className={styles.loadingRoutes}>Recherche des incidents autour de vous…</p>
+                    ) : incidents.length === 0 ? (
                       <p className={styles.loadingRoutes}>Aucun incident actif dans le rayon consulté.</p>
                     ) : incidents.slice(0, 5).map((incident) => (
                       <button key={incident.id} type="button" className={styles.incidentRow} onClick={() => setSelectedIncidentId(incident.id)}>
@@ -514,7 +572,10 @@ export default function ApplicationPage() {
                 <span className={`${styles.liveDot} ${trafficStatus === 'OK' ? '' : trafficStatus === 'ERREUR' ? styles.liveDotError : styles.liveDotWarning}`} /> Antananarivo <span>·</span>
                 {trafficStatus === 'OK' ? `${trafficSegments.length} tronçons mesurés` : trafficStatus === 'DONNEES_INSUFFISANTES' ? 'Données trafic insuffisantes' : trafficStatus === 'ERREUR' ? 'Trafic indisponible' : 'Chargement du trafic'}
               </div>
-              <button type="button" className={styles.mapLocate} onClick={locateMe} aria-label="Centrer sur ma position" title="Centrer sur ma position"><LocateFixed size={19} /></button>
+              {!destination && <div className={styles.mapTip}><MapPin size={15} /> Touchez la carte pour choisir une destination</div>}
+              <button type="button" className={styles.mapLocate} onClick={locateMe} disabled={locating} aria-label="Centrer sur ma position" title="Centrer sur ma position">
+                {locating ? <LoaderCircle size={19} className={styles.connectionSpinner} /> : <LocateFixed size={19} />}
+              </button>
             </section>
           </>
         )}
@@ -541,9 +602,9 @@ export default function ApplicationPage() {
           <section className={styles.contentPanel}>
             <div className={styles.contentHeading}><span className={styles.eyebrow}>VOS CHOIX</span><h1>Confidentialité</h1><p>Gérez les données de ce navigateur et vos contributions serveur.</p></div>
             <div className={styles.privacyRow}>
-              <div><strong>Contribuer aux statistiques de trafic</strong><p>{consent === true ? 'Votre accord est actif.' : 'Aucun accord actif n’est confirmé par le serveur. La navigation reste indépendante de ce choix.'}</p></div>
+              <div><strong>Contribuer aux statistiques de trafic</strong><p>{consent === null ? 'Chargement de votre préférence…' : consent ? 'Votre accord est actif.' : 'Votre accord n’est pas activé. La navigation reste indépendante de ce choix.'}</p></div>
               <label className={styles.switch}>
-                <input type="checkbox" checked={consent === true} onChange={(event) => void updateConsent(event.target.checked)} aria-label="Contribuer aux statistiques de trafic" />
+                <input type="checkbox" checked={consent === true} disabled={consent === null || !installationId} onChange={(event) => void updateConsent(event.target.checked)} aria-label="Contribuer aux statistiques de trafic" />
                 <span />
               </label>
             </div>
@@ -584,8 +645,10 @@ export default function ApplicationPage() {
               <p className={styles.alreadyResponded}>Votre réponse : {selectedIncident.myResponse === 'REPORTER' ? 'vous avez signalé cet incident' : selectedIncident.myResponse === 'CONFIRMATION' ? 'confirmé' : 'contesté'}.</p>
             ) : ['DETECTE', 'CONFIRME', 'EN_COURS'].includes(selectedIncident.status) ? (
               <div className={styles.incidentActions}>
-                <button type="button" className={styles.primaryButton} onClick={() => void respondToIncident('CONFIRMATION')}><Check size={16} /> Confirmer</button>
-                <button type="button" className={styles.deleteButton} onClick={() => void respondToIncident('CONTESTATION')}>Contester</button>
+                <button type="button" className={styles.primaryButton} disabled={incidentResponding} onClick={() => void respondToIncident('CONFIRMATION')}>
+                  {incidentResponding ? <LoaderCircle size={16} className={styles.connectionSpinner} /> : <Check size={16} />} Confirmer
+                </button>
+                <button type="button" className={styles.deleteButton} disabled={incidentResponding} onClick={() => void respondToIncident('CONTESTATION')}>Contester</button>
               </div>
             ) : <p className={styles.alreadyResponded}>Cet incident n’est plus actif.</p>}
           </section>
@@ -594,8 +657,8 @@ export default function ApplicationPage() {
 
       {reportOpen && (
         <div className={styles.modalBackdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setReportOpen(false); }}>
-          <form className={styles.reportModal} onSubmit={(event) => void submitReport(event)}>
-            <div className={styles.modalHeading}><div><span className={styles.eyebrow}>CONTRIBUTION</span><h2>Signaler un incident</h2></div><button type="button" className={styles.iconButton} onClick={() => setReportOpen(false)} aria-label="Fermer"><X size={19} /></button></div>
+          <form className={styles.reportModal} role="dialog" aria-modal="true" aria-labelledby="report-title" onSubmit={(event) => void submitReport(event)}>
+            <div className={styles.modalHeading}><div><span className={styles.eyebrow}>CONTRIBUTION</span><h2 id="report-title">Signaler un incident</h2></div><button type="button" className={styles.iconButton} onClick={() => setReportOpen(false)} aria-label="Fermer"><X size={19} /></button></div>
             <label className={styles.fieldLabel}>Type d’incident
               <select value={reportType} onChange={(event) => setReportType(event.target.value as IncidentType)}>
                 {(Object.keys(TYPE_LABELS) as IncidentType[]).map((type) => <option key={type} value={type}>{TYPE_LABELS[type]}</option>)}
@@ -606,7 +669,10 @@ export default function ApplicationPage() {
             </label>
             <div className={styles.reportLocation}><MapPin size={15} /> Position : {originLabel} · {origin.lat.toFixed(4)}, {origin.lon.toFixed(4)}</div>
             {originLabel !== 'Ma position' && <button type="button" className={styles.locationAction} onClick={locateMe}><LocateFixed size={15} /> Utiliser ma position réelle</button>}
-            <button type="submit" className={styles.primaryButton}><TriangleAlert size={17} /> Envoyer le signalement</button>
+            <button type="submit" className={styles.primaryButton} disabled={reportSubmitting || locating}>
+              {reportSubmitting ? <LoaderCircle size={17} className={styles.connectionSpinner} /> : <TriangleAlert size={17} />}
+              {reportSubmitting ? 'Envoi en cours…' : 'Envoyer le signalement'}
+            </button>
           </form>
         </div>
       )}

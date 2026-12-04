@@ -2,67 +2,96 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { Activity, ClipboardList, Gauge, Inbox, MapPinned, Route, Settings2, ShieldCheck, Siren, TrafficCone, LogOut } from 'lucide-react';
 import { AuthContext, Me } from '@/lib/auth-context';
 import { CSRF_HEADER, CSRF_VALUE } from '@/lib/backend-const';
 
-const NAV: { href: string; label: string; perm: string }[] = [
-  { href: '/', label: 'Tableau de bord', perm: 'admin.metrics.read' },
-  { href: '/incidents-techniques', label: 'Incidents techniques', perm: 'admin.tech.read' },
-  { href: '/signalements', label: 'Incidents routiers', perm: 'admin.community.read' },
-  { href: '/retours', label: 'Retours utilisateurs', perm: 'admin.feedback.read' },
-  { href: '/trafic', label: 'Trafic agrégé', perm: 'admin.traffic.read' },
-  { href: '/confidentialite', label: 'Suppressions', perm: 'admin.privacy.read' },
-  { href: '/configuration', label: 'Configuration', perm: 'admin.config.read' },
-  { href: '/administrateurs', label: 'Administrateurs', perm: 'admin.users.read' },
-  { href: '/audit', label: 'Journal d’audit', perm: 'admin.audit.read' },
+const NAV: { href: string; label: string; perm: string; icon: typeof Activity }[] = [
+  { href: '/', label: 'Tableau de bord', perm: 'admin.metrics.read', icon: Gauge },
+  { href: '/incidents-techniques', label: 'Incidents techniques', perm: 'admin.tech.read', icon: Siren },
+  { href: '/signalements', label: 'Incidents routiers', perm: 'admin.community.read', icon: MapPinned },
+  { href: '/retours', label: 'Retours utilisateurs', perm: 'admin.feedback.read', icon: Inbox },
+  { href: '/trafic', label: 'Trafic agrégé', perm: 'admin.traffic.read', icon: TrafficCone },
+  { href: '/confidentialite', label: 'Suppressions', perm: 'admin.privacy.read', icon: ShieldCheck },
+  { href: '/configuration', label: 'Configuration', perm: 'admin.config.read', icon: Settings2 },
+  { href: '/administrateurs', label: 'Administrateurs', perm: 'admin.users.read', icon: Route },
+  { href: '/audit', label: 'Journal d’audit', perm: 'admin.audit.read', icon: ClipboardList },
 ];
 
 export default function ConsoleLayout({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [sessionError, setSessionError] = useState(false);
   const path = usePathname();
 
   useEffect(() => {
-    fetch('/api/auth/me', { cache: 'no-store' }).then(async (r) => {
+    let cancelled = false;
+    void fetch('/api/auth/me', { cache: 'no-store' }).then(async (r) => {
       if (r.status === 401) { window.location.href = '/login'; return; }
-      if (r.ok) setMe((await r.json()).admin as Me);
-    }).catch(() => undefined);
+      if (!r.ok) throw new Error('Session indisponible');
+      const { admin } = await r.json();
+      if (!cancelled) setMe(admin as Me);
+    }).catch(() => {
+      if (!cancelled) setSessionError(true);
+    }).finally(() => {
+      if (!cancelled) setSessionLoading(false);
+    });
+    return () => { cancelled = true; };
   }, []);
 
   async function logout() {
-    await fetch('/api/auth/logout', { method: 'POST', headers: { [CSRF_HEADER]: CSRF_VALUE } });
-    window.location.href = '/login';
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', headers: { [CSRF_HEADER]: CSRF_VALUE } });
+    } finally {
+      window.location.href = '/login';
+    }
   }
-  if (!me) return <div className="p-8 font-mono text-sm text-muted">Chargement de la session…</div>;
+  if (!me) {
+    return sessionLoading
+      ? <div className="console-state" role="status" aria-live="polite"><span className="console-spinner" aria-hidden="true" />Chargement de votre session…</div>
+      : <main className="console-main"><section className="console-panel max-w-xl p-6" role="alert">
+          <h1 className="text-xl font-bold">{sessionError ? 'Connexion au service impossible' : 'Session indisponible'}</h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted">La console n’a pas pu vérifier votre session. Vérifiez votre connexion puis réessayez.</p>
+          <button type="button" className="mt-5 min-h-10 rounded-lg bg-signal px-4 py-2 text-sm font-bold text-black" onClick={() => window.location.reload()}>Réessayer</button>
+        </section></main>;
+  }
   const can = (p: string) => me.permissions.includes(p);
 
   return (
     <AuthContext.Provider value={{ me, can }}>
-      <div className="flex min-h-screen">
-        <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col border-r border-line bg-panel">
+      <div className="flex min-h-screen flex-col min-[901px]:flex-row">
+        <aside className="console-sidebar">
           <div className="hazard h-1.5" />
-          <div className="px-5 py-5">
-            <div className="font-mono text-xs uppercase tracking-[0.3em] text-signal">RoadPulse</div>
-            <div className="text-lg font-extrabold">Console</div>
+          <div className="console-brand-row">
+            <Link href="/" className="console-brand" aria-label="RoadPulse, tableau de bord">
+              <span className="console-brand-mark"><Activity size={21} strokeWidth={2.4} /></span>
+              <span><strong>RoadPulse</strong><small>Centre de supervision</small></span>
+            </Link>
           </div>
-          <nav className="flex-1 space-y-0.5 px-3">
-            {NAV.filter((n) => can(n.perm)).map((n) => {
+          <nav className="console-nav" aria-label="Navigation principale">
+            {NAV.filter((n) => can(n.perm)).map(({ icon: Icon, ...n }) => {
               const active = n.href === '/' ? path === '/' : path.startsWith(n.href);
               return (
                 <Link key={n.href} href={n.href}
-                  className={`block rounded-lg px-3 py-2 text-sm font-medium transition ${active ? 'bg-signal text-black' : 'text-muted hover:bg-panel2 hover:text-white'}`}>
-                  {n.label}
+                  aria-current={active ? 'page' : undefined}
+                  className="console-nav-link">
+                  <Icon size={17} aria-hidden="true" />
+                  <span>{n.label}</span>
                 </Link>
               );
             })}
           </nav>
-          <div className="border-t border-line p-4 text-sm">
-            <div className="font-mono text-xs text-muted">connecté</div>
-            <div className="font-semibold">{me.username}</div>
-            <div className="mb-3 text-xs text-muted">{me.roles.join(', ') || 'aucun rôle'}</div>
-            <button onClick={logout} className="w-full rounded-lg border border-line py-1.5 text-sm hover:bg-panel2">Se déconnecter</button>
+          <div className="console-account">
+            <div className="console-account-copy">
+              <strong>{me.username}</strong>
+              <span>{me.roles.join(', ') || 'Aucun rôle'}</span>
+            </div>
+            <button onClick={logout} className="console-logout" aria-label="Se déconnecter" title="Se déconnecter">
+              <LogOut size={17} aria-hidden="true" />
+            </button>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 p-8">{children}</main>
+        <main className="console-main"><div className="console-main-inner">{children}</div></main>
       </div>
     </AuthContext.Provider>
   );

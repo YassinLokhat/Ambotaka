@@ -18,42 +18,42 @@ export function Badge({ value, children }: { value?: string; children?: React.Re
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
-    <div className="mb-6 flex items-end justify-between gap-4">
+    <div className="console-page-header">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+        <h1>{title}</h1>
+        {subtitle && <p>{subtitle}</p>}
       </div>
-      <div className="flex gap-2">{actions}</div>
+      {actions && <div className="console-page-actions">{actions}</div>}
     </div>
   );
 }
 
 export function Panel({ title, children, right }: { title?: string; children: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-line bg-panel">
+    <section className="console-panel">
       {title && (
-        <header className="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 className="font-mono text-xs uppercase tracking-[0.18em] text-muted">{title}</h2>{right}
+        <header className="console-panel-header">
+          <h2>{title}</h2>{right}
         </header>
       )}
-      <div className="p-4">{children}</div>
+      <div className="console-panel-body">{children}</div>
     </section>
   );
 }
 
 export function Stat({ label, value, hint, tone: t }: { label: string; value: React.ReactNode; hint?: string; tone?: 'ok' | 'warn' | 'danger' }) {
   return (
-    <div className="rounded-xl border border-line bg-panel p-4">
-      <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted">{label}</div>
-      <div className={`mt-1 font-mono text-3xl font-bold ${t === 'danger' ? 'text-danger' : t === 'warn' ? 'text-warn' : t === 'ok' ? 'text-ok' : 'text-white'}`}>{value}</div>
-      {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
+    <div className="console-stat">
+      <div className="console-stat-label">{label}</div>
+      <div className={`console-stat-value ${t === 'danger' ? 'text-danger' : t === 'warn' ? 'text-warn' : t === 'ok' ? 'text-ok' : ''}`}>{value}</div>
+      {hint && <div className="console-stat-hint">{hint}</div>}
     </div>
   );
 }
 
 export function Button({ variant = 'default', ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'default' | 'primary' | 'danger' }) {
   const v = variant === 'primary' ? 'bg-signal text-black hover:brightness-110' : variant === 'danger' ? 'border border-danger/60 text-danger hover:bg-danger/10' : 'border border-line text-white hover:bg-panel2';
-  return <button {...p} className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition disabled:opacity-40 ${v} ${p.className ?? ''}`} />;
+  return <button {...p} className={`min-h-10 rounded-lg px-3 py-1.5 text-sm font-semibold transition disabled:opacity-40 ${v} ${p.className ?? ''}`} />;
 }
 
 export function Notice({ kind = 'muted', children }: { kind?: 'muted' | 'danger' | 'ok'; children: React.ReactNode }) {
@@ -63,7 +63,7 @@ export function Notice({ kind = 'muted', children }: { kind?: 'muted' | 'danger'
 /** Affiche chargement / refus de droit / erreur, sinon le contenu. */
 export function State({ loading, error, forbidden, children }: { loading: boolean; error: { message: string } | null; forbidden?: boolean; children: React.ReactNode }) {
   if (forbidden) return <Notice>Vous n’avez pas la permission de consulter cette section.</Notice>;
-  if (loading) return <div className="font-mono text-sm text-muted">Chargement…</div>;
+  if (loading) return <div className="console-state" role="status" aria-live="polite"><span className="console-spinner" aria-hidden="true" />Chargement des données…</div>;
   if (error) return <Notice kind="danger">{error.message}</Notice>;
   return <>{children}</>;
 }
@@ -72,7 +72,7 @@ export function Table({ head, children, empty }: { head: string[]; children: Rea
   const rows = React.Children.count(children);
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+      <table className="console-table w-full text-left text-sm">
         <thead><tr className="border-b border-line font-mono text-[11px] uppercase tracking-wider text-muted">{head.map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-line/70">{children}</tbody>
       </table>

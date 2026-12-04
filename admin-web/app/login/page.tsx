@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { Activity, ShieldCheck } from 'lucide-react';
 import { CSRF_HEADER, CSRF_VALUE } from '@/lib/backend-const';
 
 export default function Login() {
@@ -10,36 +11,43 @@ export default function Login() {
     e.preventDefault();
     setBusy(true); setError(null);
     const f = new FormData(e.currentTarget);
-    const res = await fetch('/api/auth/login', {
-      method: 'POST', headers: { 'content-type': 'application/json', [CSRF_HEADER]: CSRF_VALUE },
-      body: JSON.stringify({ username: f.get('username'), password: f.get('password') }),
-    });
-    if (res.ok) { window.location.href = '/'; return; }
-    const d = await res.json().catch(() => ({}));
-    setError(d.message ?? 'Connexion impossible.');
-    setBusy(false);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST', headers: { 'content-type': 'application/json', [CSRF_HEADER]: CSRF_VALUE },
+        body: JSON.stringify({ username: f.get('username'), password: f.get('password') }),
+      });
+      if (res.ok) { window.location.href = '/'; return; }
+      const d = await res.json().catch(() => ({}));
+      setError(d.message ?? 'Connexion impossible.');
+    } catch {
+      setError('Le service est momentanément inaccessible. Vérifiez votre connexion puis réessayez.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl">
-        <div className="hazard h-2" />
-        <form onSubmit={submit} className="space-y-4 p-6">
+    <main className="login-page">
+      <div className="login-card">
+        <div className="hazard h-1.5" />
+        <form onSubmit={submit} className="login-form">
           <div>
-            <div className="font-mono text-xs uppercase tracking-[0.3em] text-signal">RoadPulse</div>
-            <h1 className="mt-1 text-2xl font-extrabold">Console d’exploitation</h1>
-            <p className="mt-1 text-sm text-muted">Accès réservé aux administrateurs.</p>
+            <div className="console-brand-mark mb-5"><Activity size={21} aria-hidden="true" /></div>
+            <div className="font-mono text-xs font-bold uppercase tracking-[0.22em] text-signal">RoadPulse · Supervision</div>
+            <h1 className="mt-2 text-[26px] font-bold leading-tight tracking-tight">Bienvenue</h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted">Connectez-vous pour accéder à la console d’administration.</p>
           </div>
-          <label className="block text-sm">Identifiant
-            <input name="username" autoComplete="username" required className="mt-1 w-full" autoFocus />
+          <label htmlFor="username">Identifiant
+            <input id="username" name="username" autoComplete="username" required autoFocus />
           </label>
-          <label className="block text-sm">Mot de passe
-            <input name="password" type="password" autoComplete="current-password" required className="mt-1 w-full" />
+          <label htmlFor="password">Mot de passe
+            <input id="password" name="password" type="password" autoComplete="current-password" required />
           </label>
           {error && <div role="alert" className="rounded-lg border border-danger/50 bg-danger/10 px-3 py-2 text-sm text-danger">{error}</div>}
-          <button disabled={busy} className="w-full rounded-lg bg-signal py-2.5 font-bold text-black transition hover:brightness-110 disabled:opacity-50">
-            {busy ? 'Connexion…' : 'Se connecter'}
+          <button type="submit" disabled={busy} className="login-submit">
+            {busy ? 'Connexion en cours…' : 'Se connecter'}
           </button>
+          <p className="flex items-center justify-center gap-2 text-xs text-muted"><ShieldCheck size={14} aria-hidden="true" /> Accès réservé aux personnes autorisées</p>
         </form>
       </div>
     </main>
