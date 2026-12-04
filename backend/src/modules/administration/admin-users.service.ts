@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DatabaseService } from '../../shared/database/database.service';
 import { AdminAuthService, AdminPrincipal } from './admin-auth.service';
 import { Actor, AuditService } from './audit.service';
@@ -29,6 +29,7 @@ export class AdminUsersService {
   }
 
   async createUser(by: AdminPrincipal, ip: string | undefined, dto: CreateUserDto) {
+    this.assertSuperReserved(by, dto.roles);
     const roles = await this.roleIds(dto.roles);
     const exists = await this.db.query('SELECT 1 FROM admin_users WHERE username=$1', [dto.username]);
     if (exists.rowCount) throw new ConflictException({ code: 'USERNAME_TAKEN', message: 'Cet identifiant existe déjà.' });
@@ -37,6 +38,20 @@ export class AdminUsersService {
     for (const rid of roles.values()) await this.db.query('INSERT INTO admin_user_roles (admin_id, role_id) VALUES ($1,$2)', [id, rid]);
     await this.audit.log(actorOf(by, ip), 'USER_CREATED', `admin_user:${id}`, { username: dto.username, roles: dto.roles }); // jamais le mot de passe
     return { id, username: dto.username, roles: dto.roles, active: true };
+  }
+
+  /** D6 : un non-SUPER_ADMIN ne peut ni créer, ni modifier, ni promouvoir un compte SUPER_ADMIN. */
+  private assertSuperReserved(by: AdminPrincipal, targetRoles: string[]) {
+    if (targetRoles.includes(SUPER) && !by.roles.includes(SUPER)) {
+      throw new ForbiddenException({ code: 'SUPER_ADMIN_RESERVED', message: 'Seul un SUPER_ADMIN peut gérer un compte SUPER_ADMIN.' });
+    }
+  }
+
+  /** D6 : l'audit est lisible uniquement par le SUPER_ADMIN, quel que soit le rôle créé. */
+  private assertAuditReserved(name: string, permissions: string[]) {
+    if (name !== SUPER && permissions.includes('admin.audit.read')) {
+      throw new UnprocessableEntityException({ code: 'AUDIT_RESERVED', message: 'La lecture du journal d’audit est réservée au SUPER_ADMIN.' });
+    }
   }
 
   /** Empêche de se retrouver sans aucun SUPER_ADMIN actif. */
@@ -54,9 +69,11 @@ export class AdminUsersService {
        FROM admin_users u LEFT JOIN admin_user_roles ur ON ur.admin_id=u.id LEFT JOIN roles r ON r.id=ur.role_id WHERE u.id=$1 GROUP BY u.id`, [id])).rows[0];
     if (!u) throw new NotFoundException({ code: 'ADMIN_NOT_FOUND', message: 'Administrateur introuvable.' });
     if (dto.active === false && id === by.adminId) throw new ConflictException({ code: 'CANNOT_DEACTIVATE_SELF', message: 'Vous ne pouvez pas désactiver votre propre compte.' });
+    this.assertSuperReserved(by, u.roles);
 
     const newActive = dto.active ?? u.active;
     const newRoles: string[] = dto.roles ?? u.roles;
+    this.assertSuperReserved(by, newRoles);
     await this.assertNotLastSuper(id, newActive && newRoles.includes(SUPER));
 
     const changed: Record<string, unknown> = {};
@@ -102,6 +119,7 @@ export class AdminUsersService {
 
   async createRole(by: AdminPrincipal, ip: string | undefined, dto: CreateRoleDto) {
     await this.assertPermissions(dto.permissions);
+    this.assertAuditReserved(dto.name, dto.permissions);
     if ((await this.db.query('SELECT 1 FROM roles WHERE name=$1', [dto.name])).rowCount) {
       throw new ConflictException({ code: 'ROLE_EXISTS', message: 'Ce rôle existe déjà.' });
     }
@@ -118,6 +136,7 @@ export class AdminUsersService {
     const before = (await this.db.query('SELECT permission_code FROM role_permissions WHERE role_id=$1 ORDER BY 1', [id])).rows.map((r) => r.permission_code);
     if (dto.permissions) {
       await this.assertPermissions(dto.permissions);
+      this.assertAuditReserved(role.name, dto.permissions);
       await this.db.query('DELETE FROM role_permissions WHERE role_id=$1', [id]);
       for (const p of dto.permissions) await this.db.query('INSERT INTO role_permissions VALUES ($1,$2)', [id, p]);
     }

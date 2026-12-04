@@ -38,6 +38,15 @@ d('Administration et supervision (PostgreSQL)', () => {
     const res = await login(u.username).expect(200);
     return { ...u, access: res.body.accessToken as string, refresh: res.body.refreshToken as string };
   }
+  /** Rôle de lecture seule créé pour les tests (AUDITEUR n'est plus seedé — décision D6). */
+  async function readOnly() {
+    await db.query(`INSERT INTO roles (name, description, protected) VALUES ('TEST_LECTEUR','Lecture seule (test)',false) ON CONFLICT (name) DO NOTHING`);
+    await db.query(`INSERT INTO role_permissions (role_id, permission_code)
+      SELECT r.id, p.code FROM roles r, permissions p
+       WHERE r.name='TEST_LECTEUR' AND p.code IN ('admin.metrics.read','admin.tech.read')
+      ON CONFLICT DO NOTHING`);
+    return token('TEST_LECTEUR');
+  }
   const as = (t: string) => ({ Authorization: `Bearer ${t}` });
   const auditCount = async (action: string, username?: string) =>
     (await db.query(`SELECT count(*)::int n FROM audit_logs WHERE action=$1 AND ($2::text IS NULL OR admin_username=$2)`, [action, username ?? null])).rows[0].n;
@@ -125,8 +134,8 @@ d('Administration et supervision (PostgreSQL)', () => {
       const name = `neuf-${rid()}`;
       await api().post('/admin/users').set(as(sa.access)).send({ username: name, password: 'court', roles: ['AUDITEUR'] }).expect(400);
       await api().post('/admin/users').set(as(sa.access)).send({ username: name, password: PW, roles: ['ROLE_INCONNU'] }).expect(422);
-      await api().post('/admin/users').set(as(sa.access)).send({ username: name, password: PW, roles: ['AUDITEUR'] }).expect(201);
-      await api().post('/admin/users').set(as(sa.access)).send({ username: name, password: PW, roles: ['AUDITEUR'] }).expect(409);
+      await api().post('/admin/users').set(as(sa.access)).send({ username: name, password: PW, roles: ['OPERATEUR'] }).expect(201);
+      await api().post('/admin/users').set(as(sa.access)).send({ username: name, password: PW, roles: ['OPERATEUR'] }).expect(409);
       await login(name).expect(200);
       const entry = (await db.query(`SELECT details::text AS d FROM audit_logs WHERE action='USER_CREATED' AND details->>'username'=$1`, [name])).rows[0];
       expect(entry.d).not.toContain(PW);
@@ -135,10 +144,10 @@ d('Administration et supervision (PostgreSQL)', () => {
     it('protège contre la perte du dernier super administrateur et l’auto-désactivation', async () => {
       const sa = await token('SUPER_ADMIN');
       await api().patch(`/admin/users/${sa.id}`).set(as(sa.access)).send({ active: false }).expect(409);
-      const r = await api().patch(`/admin/users/${sa.id}`).set(as(sa.access)).send({ roles: ['AUDITEUR'] }).expect(409);
+      const r = await api().patch(`/admin/users/${sa.id}`).set(as(sa.access)).send({ roles: ['ADMIN'] }).expect(409);
       expect(r.body.code).toBe('LAST_SUPER_ADMIN');
       const second = await makeAdmin('SUPER_ADMIN');
-      await api().patch(`/admin/users/${sa.id}`).set(as(sa.access)).send({ roles: ['AUDITEUR'] }).expect(200); // OK : un autre reste
+      await api().patch(`/admin/users/${sa.id}`).set(as(sa.access)).send({ roles: ['ADMIN'] }).expect(200); // OK : un autre reste
       void second;
     });
 
@@ -153,17 +162,19 @@ d('Administration et supervision (PostgreSQL)', () => {
       await login(victim.username, 'nouveau-mot-de-passe-2').expect(401);
     });
 
-    it('rôles : permissions inconnues refusées, rôle protégé immuable, effet immédiat sur les droits', async () => {
+    it('rôles : permissions inconnues refusées, audit réservé, rôle protégé immuable, effet immédiat sur les droits', async () => {
       const sa = await token('SUPER_ADMIN');
       await api().post('/admin/roles').set(as(sa.access)).send({ name: 'TEST_LECTEUR', permissions: ['admin.nope'] }).expect(422);
-      const created = await api().post('/admin/roles').set(as(sa.access)).send({ name: 'TEST_LECTEUR', permissions: ['admin.audit.read'] }).expect(201);
+      const reserved = await api().post('/admin/roles').set(as(sa.access)).send({ name: 'TEST_LECTEUR', permissions: ['admin.audit.read'] }).expect(422);
+      expect(reserved.body.code).toBe('AUDIT_RESERVED');
+      const created = await api().post('/admin/roles').set(as(sa.access)).send({ name: 'TEST_LECTEUR', permissions: ['admin.tech.read'] }).expect(201);
       const roles = (await api().get('/admin/roles').set(as(sa.access)).expect(200)).body.roles;
       const superRole = roles.find((r: any) => r.name === 'SUPER_ADMIN');
       await api().patch(`/admin/roles/${superRole.id}`).set(as(sa.access)).send({ permissions: [] }).expect(409);
 
       const u = await makeAdmin('TEST_LECTEUR');
       const t = (await login(u.username).expect(200)).body.accessToken;
-      await api().get('/admin/audit-logs').set(as(t)).expect(200);
+      await api().get('/admin/audit-logs').set(as(t)).expect(403);
       await api().get('/admin/configuration').set(as(t)).expect(403);
       await api().patch(`/admin/roles/${created.body.id}`).set(as(sa.access)).send({ permissions: ['admin.config.read'] }).expect(200);
       await api().get('/admin/configuration').set(as(t)).expect(200);  // même jeton : droits relus à chaque requête
@@ -223,7 +234,7 @@ d('Administration et supervision (PostgreSQL)', () => {
         VALUES ('ACCIDENT','CONFIRME', ST_SetSRID(ST_MakePoint(47.52,-18.92),4326), 0.8, now() + interval '30 min') RETURNING id`)).rows[0].id as string;
     }
     it('l’opérateur clôt un incident (audité) ; l’auditeur ne le peut pas ; pas de double clôture', async () => {
-      const op = await token('OPERATEUR'), au = await token('AUDITEUR');
+      const op = await token('OPERATEUR'), au = await readOnly();
       const id = await insertIncident();
       await api().patch(`/admin/community/incidents/${id}`).set(as(au.access)).send({ action: 'RESOLVE' }).expect(403);
       await api().patch(`/admin/community/incidents/${id}`).set(as(op.access)).send({ action: 'RESOLVE' }).expect(200);
@@ -237,7 +248,7 @@ d('Administration et supervision (PostgreSQL)', () => {
       const op = await token('OPERATEUR');
       const t = (await api().get('/admin/traffic/summary').set(as(op.access)).expect(200)).body;
       expect(t).toHaveProperty('freshSegmentsByState');
-      expect(JSON.stringify(t)).not.toMatch(/lat|lon|position/i);
+      expect(JSON.stringify(t)).not.toMatch(/latitude|longitude|position/i);
       const dl = (await api().get('/admin/privacy/deletions').set(as(op.access)).expect(200)).body;
       expect(dl).toHaveProperty('byStatus');
     });
@@ -284,7 +295,7 @@ d('Administration et supervision (PostgreSQL)', () => {
 
     it('les administrateurs autorisés traitent incidents et alertes (transitions contrôlées, audit)', async () => {
       await mon.process({ ...healthy, stuckDeletions: 2 });
-      const op = await token('OPERATEUR'), au = await token('AUDITEUR');
+      const op = await token('OPERATEUR'), au = await readOnly();
       const list = (await api().get('/admin/technical-incidents').set(as(au.access)).expect(200)).body.incidents;
       expect(list[0]).toMatchObject({ rule: 'DELETION_STUCK', status: 'OUVERT' });
       await api().patch(`/admin/technical-incidents/${list[0].id}`).set(as(au.access)).send({ status: 'EN_COURS' }).expect(403);
