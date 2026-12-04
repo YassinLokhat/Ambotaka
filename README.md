@@ -13,7 +13,7 @@ npm run migrate
 npm run start:dev
 ```
 
-- Santé : http://localhost:3000/api/v1/health
+- Santé : http://localhost:3000/api/v1/health (`redis: disabled` tant que `monitor.redisEnabled=0`)
 - OpenAPI : http://localhost:3000/api/docs
 - Tests : `npm test`
 - Tout en Docker : `docker compose --profile full up --build`
@@ -41,7 +41,7 @@ L'état de session fait foi en local ; les endpoints serveur de sessions viendro
 - `POST /api/v1/reports` (en-tête `X-Installation-Id` = UUID aléatoire généré par l'app) : valide, rapproche d'un incident proche du même type (PostGIS, rayon configurable) ou en crée un.
 - `GET /api/v1/incidents?lat&lon&radiusMeters` · `GET /api/v1/incidents/:id` · `POST /api/v1/incidents/:id/confirmations` (`CONFIRMATION` | `CONTESTATION`, une réponse par installation).
 - Seuils (rayon, durée de vie, confiance, anti-abus) dans la table `system_parameters`, **valeurs initiales à calibrer au pilote**.
-- Tests d'intégration PostGIS : `DATABASE_URL=... npm run migrate && npm test` dans `backend` (ignorés sans `DATABASE_URL`).
+- Tests d'intégration PostGIS : `DATABASE_URL=... npm run migrate && npm test` dans `backend` (ignorés sans `DATABASE_URL`). **Utiliser une base dédiée** (par exemple `roadpulse_test`) : les tests tronquent les tables métier et ne doivent jamais viser la base de démonstration.
 
 ## Lot 5 : trafic communautaire
 
@@ -55,9 +55,26 @@ L'état de session fait foi en local ; les endpoints serveur de sessions viendro
 
 ## Lot 6 : recommandations d'itinéraires
 
-- `POST /api/v1/recommendations/evaluate` : l'appli envoie la partie restante de l'itinéraire ; le serveur calcule les alternatives, retrouve l'itinéraire courant parmi les candidats, estime les retards (trafic communautaire frais + incidents fiables) **avec la même méthode pour tous** et ne répond que si le gain, la confiance et les données le justifient.
+- `POST /api/v1/recommendations/evaluate` : l'appli envoie la partie restante de l'itinéraire ; le serveur calcule les alternatives, retrouve l'itinéraire courant parmi les candidats, estime les retards à partir du trafic communautaire frais **avec la même méthode pour tous** et ne répond que si le gain, la confiance et les données le justifient.
 - `PATCH /api/v1/recommendations/:id/decision` (`ACCEPTEE` | `IGNOREE`) : une recommandation expirée (120 s par défaut) ne peut plus être acceptée. `GET /api/v1/recommendations?sessionId=` pour l'historique.
-- Aucune géométrie d'itinéraire n'est conservée côté serveur. Les pénalités d'incident (`reco.penalty.*`) sont des **estimations arbitraires** à calibrer au pilote.
+- Aucune géométrie d'itinéraire n'est conservée côté serveur. Conformément à RM-09 (décision D3), les signalements et incidents ne modifient pas le calcul dans le MVP : `reco.incidentsEnabled` reste à 0 et l'administration refuse de l'activer.
+
+## Lot 2b : profils historiques de trafic
+
+- Recalcul quotidien (03:00 locale) de profils par tronçon, sens, jour de semaine et tranche de 2 h, à partir d'une fenêtre glissante de 30 jours.
+- **Seuls les agrégats réels** (`simulated=false`) alimentent les profils : la simulation de démonstration n'est jamais utilisée pour les construire.
+- Médiane des durées observées, quartiles, nombre de jours distincts et confiance (stabilité × récurrence × volume). Un profil n'est utilisé que si `sample_count >= 10` et `confidence >= 0,6`.
+- Ordre de repli : trafic récent fiable (confiance ≥ 0,6 et ≥ 5 observations) → profil historique → durée de référence. La réponse expose `estimationSource`, `estimationSources`, `coverage` et `dataInsufficient`.
+- Administration : `GET /api/v1/admin/traffic/profiles` et `POST /api/v1/admin/traffic/profiles/recompute` (audité).
+- Détails, formule de confiance et vérification locale : [`docs/profils-historiques.md`](docs/profils-historiques.md).
+
+## Retours utilisateurs (RM-65 à RM-67)
+
+- Écran Android `/feedback` : description libre et catégorie facultative, envoi volontaire uniquement. **Aucun journal technique, aucune position GPS et aucune donnée personnelle ne sont joints.**
+- `POST /api/v1/feedback` (en-tête `X-Installation-Id`, sans compte) : validation stricte, description bornée, quota par installation et par IP (identifiants hachés, non associés au retour), message clair sans réseau.
+- Retours stockés dans PostgreSQL, distincts des incidents routiers : ils ne modifient jamais les itinéraires, les observations GPS ou les statistiques de trafic. Purge automatique selon `feedback.retentionDays` (365 jours par défaut).
+- Console : écran **Retours utilisateurs** avec filtres catégorie/statut, détail et changement de statut (`NOUVEAU`, `EN_COURS`, `RESOLU`, `REJETE`). Permissions `admin.feedback.read` / `admin.feedback.write` pour `SUPER_ADMIN` et `ADMIN` ; chaque changement est audité.
+- Détails : [`docs/retours-utilisateurs.md`](docs/retours-utilisateurs.md).
 
 ## Lot 7 : confidentialité et synchronisation robuste
 
@@ -81,7 +98,8 @@ cd admin-web && cp .env.example .env.local && npm install && npm run dev   # htt
 ```
 - **Authentification** : mots de passe Argon2id, JWT d'accès 15 min, jeton de rafraîchissement **rotatif** (rejouer un ancien jeton révoque la session), verrouillage après 5 échecs / 15 min (aussi pour les comptes inexistants), sessions révoquées côté serveur à la déconnexion, au changement de mot de passe et à la désactivation.
 - **Console = BFF** : les jetons restent dans des cookies `httpOnly` + `SameSite=Strict` ; le JavaScript de la page ne les voit jamais. En-tête anti-CSRF exigé sur toute écriture ; relais limité à `/admin/*`.
-- **RBAC** : permissions relues en base à chaque requête (un changement de rôle s'applique au jeton déjà émis). Rôles initiaux : `SUPER_ADMIN` (protégé), `OPERATEUR`, `AUDITEUR`. Impossible de supprimer le dernier super administrateur actif.
+- **RBAC** : permissions relues en base à chaque requête (un changement de rôle s'applique au jeton déjà émis). Rôles initiaux : `SUPER_ADMIN` (protégé, seul à lire l'audit et à modifier les rôles/permissions), `ADMIN` (administration quotidienne : comptes, configuration, modération, supervision, simulation) et `OPERATEUR` (exploitation). `AUDITEUR` n'est plus créé par défaut : c'est un rôle opt-in à créer explicitement si un besoin de lecture seule hors audit apparaît. Impossible de supprimer le dernier super administrateur actif.
+- **Rôles opt-in** : `AUDITEUR` n'est pas créé par défaut. Un `SUPER_ADMIN` peut le créer via `POST /api/v1/admin/roles` (sans `admin.audit.read`, réservé) puis l'assigner. Un `ADMIN` ne peut ni créer, ni modifier, ni promouvoir un compte `SUPER_ADMIN`.
 - **Audit** : connexions, refus, gestion des comptes/rôles, changements de configuration (ancienne et nouvelle valeur), modération, traitement des incidents. Table **append-only** (triggers SQL interdisant UPDATE/DELETE/TRUNCATE).
 - **Supervision** : métriques toutes les 60 s, règles d'anomalie (erreurs 5xx, latence p95, agrégation en retard, suppressions bloquées, Redis si activé, panne de base consignée au rétablissement), incidents techniques + alertes (acquittement), export Prometheus `GET /api/v1/metrics` (`docker compose --profile monitoring up`).
 - **Production** : `JWT_SECRET` (≥ 32 car.) et `METRICS_TOKEN` obligatoires ; servir la console en HTTPS (cookies `Secure`).
@@ -94,5 +112,10 @@ cd admin-web && cp .env.example .env.local && npm install && npm run dev   # htt
 - Check-list complète, décisions à prendre et limites : **`docs/deploiement.md`**.
 
 ## Suite
-Lot 0 (prototype fournisseur carte/routage/trafic) puis Lot 2 (carte + recherche d'itinéraire).
-Note : la spec cite TomTom ; vous avez évoqué Mapbox — l'adaptateur `RoutingProvider` permettra de trancher sans toucher au métier.
+
+Le socle des lots 1 à 8 est en place. Deux validations récentes conditionnent la démonstration :
+
+- **Validation routage (Lot 0)** : TomTom Orbis et le réseau OpenStreetMap sont validés à Antananarivo ; le trafic temps réel n'y est pas disponible. Voir [`docs/lot0-routage.md`](docs/lot0-routage.md).
+- **Simulation de trafic** : modèle déterministe, provenance explicite (`simulated=true`, `dataMode`), remplaçable par des mesures réelles sans changer l'API. Voir [`docs/simulation-demo.md`](docs/simulation-demo.md).
+
+Prochaines étapes : test terrain Android/Render, calibration des seuils (dont la confiance des profils) sur des données réelles, puis revue de conformité du socle d'administration (RM-68→75). Les retours utilisateurs (RM-65→67) sont livrés dans ce lot.
