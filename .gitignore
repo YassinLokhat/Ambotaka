@@ -20,6 +20,9 @@ coverage/
 *.keystore
 *.jks
 
+# Extractions OpenStreetMap locales (volumineuses, non versionnées)
+*.osm.pbf
+
 # Logs and local OS/editor files
 npm-debug.log*
 yarn-debug.log*
