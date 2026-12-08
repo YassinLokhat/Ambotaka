@@ -246,6 +246,39 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  async previewSegments() {
+    const { rows } = await this.db.query(
+      `SELECT DISTINCT ON (t.segment_id)
+         t.segment_id, s.name, s.free_flow_kph,
+         ST_AsGeoJSON(s.geom)::json AS geometry,
+         t.mean_speed_kph, t.state, t.valid_until
+       FROM traffic_statistics t
+       JOIN road_segments s ON s.id = t.segment_id
+       WHERE t.simulated = true
+         AND t.valid_until > now()
+         AND ST_DWithin(
+           s.geom::geography,
+           ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
+           $3
+         )
+       ORDER BY t.segment_id, t.window_start DESC, t.direction ASC
+       LIMIT 5000`,
+      [ANTANANARIVO_CENTRE.lon, ANTANANARIVO_CENTRE.lat, CENTRE_RADIUS_METERS],
+    );
+    return {
+      segments: rows.map((row) => ({
+        segmentId: row.segment_id,
+        name: row.name,
+        geometry: row.geometry,
+        state: row.state,
+        meanSpeedKph: Math.round(Number(row.mean_speed_kph)),
+        freeFlowKph: Number(row.free_flow_kph),
+        simulated: true,
+        validUntil: row.valid_until,
+      })),
+    };
+  }
+
   private runView(r: any) {
     return {
       id: r.id,
