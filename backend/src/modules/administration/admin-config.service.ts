@@ -9,6 +9,9 @@ const RATIO_KEYS = new Set([
   'incident.confirmThreshold', 'reco.minGainRatio', 'reco.minConfidence', 'reco.minRouteMatch', 'reco.minTrafficConfidence',
   'reco.minIncidentConfidence', 'traffic.fluidRatio', 'traffic.slowRatio', 'monitor.errorRate',
   'profiles.minConfidence',
+  'reco.weight.time', 'reco.weight.congestion', 'reco.weight.incidents',
+  'reco.weight.distance', 'reco.weight.reliability',
+  'reco.hysteresisScoreDifference',
 ]);
 
 @Injectable()
@@ -30,6 +33,16 @@ export class AdminConfigService {
         throw new UnprocessableEntityException({ code: 'MVP_INCIDENTS_DISABLED', message: 'RM-09 : les signalements ne peuvent pas influencer le calcul des itinéraires dans le MVP.' });
       }
       if (RATIO_KEYS.has(c.key) && c.value > 1) throw new UnprocessableEntityException({ code: 'INVALID_VALUE', message: `${c.key} doit être compris entre 0 et 1.` });
+    }
+    const weightKeys = ['reco.weight.time', 'reco.weight.congestion', 'reco.weight.incidents', 'reco.weight.distance', 'reco.weight.reliability'];
+    const weightChanges = changes.filter((c) => weightKeys.includes(c.key));
+    if (weightChanges.length) {
+      const resulting = new Map(weightKeys.map((key) => [key, Number(current.get(key) ?? 0)]));
+      for (const c of weightChanges) resulting.set(c.key, c.value);
+      const sum = [...resulting.values()].reduce((value, total) => total + value, 0);
+      if (Math.abs(sum - 1) > 0.001) {
+        throw new UnprocessableEntityException({ code: 'INVALID_WEIGHTS', message: 'La somme des cinq pondérations doit être égale à 1.' });
+      }
     }
     const client = await this.db.pool.connect();
     try {

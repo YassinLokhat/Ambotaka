@@ -2,14 +2,14 @@
 // (émulateur / serveur local) n'est autorisé que hors production.
 const isProduction = process.env.APP_ENV === 'production';
 const base = {
-  "name": "RoadPulse",
+  "name": "Ambotaka",
   "slug": "ambotaka",
-  "scheme": "roadpulse",
+  "scheme": "ambotaka",
   "version": "0.1.0",
   "orientation": "portrait",
   "userInterfaceStyle": "dark",
   "android": {
-    "package": "com.roadpulse.app",
+    "package": "com.ambotaka.app",
     "permissions": [
       "ACCESS_FINE_LOCATION",
       "ACCESS_COARSE_LOCATION"
@@ -23,7 +23,7 @@ const base = {
     [
       "expo-location",
       {
-        "locationWhenInUsePermission": "RoadPulse utilise votre position pour calculer vos itinéraires."
+        "locationWhenInUsePermission": "Ambotaka utilise votre position pour calculer vos itinéraires."
       }
     ],
     "@maplibre/maplibre-react-native"

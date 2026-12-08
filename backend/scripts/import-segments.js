@@ -16,7 +16,7 @@ const FREE_FLOW = { motorway: 90, trunk: 70, primary: 50, secondary: 40, tertiar
   if (!file) { console.error('Usage: node scripts/import-segments.js roads.geojson [maxLen]'); process.exit(1); }
   const maxLen = Number(maxLenArg) || 150;
   const fc = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const client = new Client({ connectionString: process.env.DATABASE_URL || 'postgres://roadpulse:roadpulse@localhost:5432/roadpulse' });
+  const client = new Client({ connectionString: process.env.DATABASE_URL || 'postgres://ambotaka:ambotaka@localhost:5432/ambotaka' });
   await client.connect();
   let ways = 0, inserted = 0;
   await client.query('BEGIN');

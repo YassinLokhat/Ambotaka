@@ -18,4 +18,10 @@ export interface RouteEstimation {
   trafficDataMode: TrafficDataMode;
   evidence: Evidence[];
   profileSlot: { dayOfWeek: number; slot: string } | null;
+  congestionSegments?: number;
+  incidentCount?: number;
+  realCoverage?: number;
+  simulatedCoverage?: number;
+  realDelaySeconds?: number;
+  simulatedDelaySeconds?: number;
 }

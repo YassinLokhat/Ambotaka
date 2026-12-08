@@ -63,9 +63,9 @@ export default function ConsoleLayout({ children }: { children: React.ReactNode 
         <aside className="console-sidebar">
           <div className="hazard h-1.5" />
           <div className="console-brand-row">
-            <Link href="/" className="console-brand" aria-label="RoadPulse, tableau de bord">
+            <Link href="/" className="console-brand" aria-label="Ambotaka, tableau de bord">
               <span className="console-brand-mark"><Activity size={21} strokeWidth={2.4} /></span>
-              <span><strong>RoadPulse</strong><small>Centre de supervision</small></span>
+              <span><strong>Ambotaka</strong><small>Centre de supervision</small></span>
             </Link>
           </div>
           <nav className="console-nav" aria-label="Navigation principale">

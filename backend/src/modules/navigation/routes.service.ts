@@ -1,9 +1,12 @@
 import {
   BadGatewayException, Inject, Injectable, NotFoundException, UnprocessableEntityException,
 } from '@nestjs/common';
+import { Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EstimationService } from './estimation.service';
 import { SourceEstimation } from './estimation.types';
+import { ParametersService, PARAM_DEFAULTS } from '../../shared/parameters/parameters.service';
+import { scoreRoutes } from '../recommendations/multicriteria-logic';
 import {
   GEOCODING_PROVIDER, GeocodingProvider, LatLon, ProviderUnavailableError, ROUTING_PROVIDER, RoutingProvider,
 } from './providers/types';
@@ -22,6 +25,7 @@ export class RoutesService {
     @Inject(GEOCODING_PROVIDER) private readonly geocoding: GeocodingProvider,
     private readonly config: ConfigService,
     private readonly estimation: EstimationService,
+    @Optional() private readonly params?: ParametersService,
   ) {}
 
   private wrap<T>(p: Promise<T>, code: string): Promise<T> {
@@ -70,15 +74,41 @@ export class RoutesService {
         coverage: est.coverage,
         dataInsufficient: est.dataInsufficient && !providerTraffic,
         trafficDataMode: est.trafficDataMode,
+        congestionSegments: est.congestionSegments ?? 0,
+        incidentCount: est.incidentCount ?? 0,
+        realCoverage: est.realCoverage ?? 0,
+        simulatedCoverage: est.simulatedCoverage ?? 0,
+        realDelaySeconds: est.realDelaySeconds ?? 0,
+        simulatedDelaySeconds: est.simulatedDelaySeconds ?? 0,
       };
     });
-    // RM-32 : classement selon la durée estimée, puis la durée fournisseur en cas d'égalité.
-    enriched.sort((a, b) => a.estimatedDurationSeconds - b.estimatedDurationSeconds || a.durationSeconds - b.durationSeconds);
+    const p = this.params ? await this.params.get() : PARAM_DEFAULTS;
+    const scored = scoreRoutes(
+      routes.map((route, i) => ({
+        route,
+        estimation: estimates[i],
+      })),
+      p,
+    ).filter((item) => !item.blocked);
+    const usable = scored.length ? scored : scoreRoutes(routes.map((route, i) => ({ route, estimation: estimates[i] })), p);
+    usable.sort((a, b) => b.total - a.total
+      || a.estimation.estimatedDurationSeconds - b.estimation.estimatedDurationSeconds
+      || a.route.durationSeconds - b.route.durationSeconds);
+    const ranked = usable.map((item) => {
+      const rich = enriched.find((route) => route.id === item.route.id)!;
+      return {
+        ...rich,
+        recommended: item === usable[0],
+        score: Math.round(item.total * 100) / 100,
+        criteriaScores: item.criteria,
+        explanation: item.explanation,
+      };
+    });
 
     return {
       provider: this.routing.name,
       computedAt: new Date().toISOString(),
-      routes: enriched,
+      routes: ranked,
     };
   }
 

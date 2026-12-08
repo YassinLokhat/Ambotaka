@@ -63,7 +63,7 @@ Endpoints :
 
 ```bash
 cd backend
-DATABASE_URL='postgres://roadpulse@localhost:55432/roadpulse_test' npm test -- feedback.e2e.spec.ts
+DATABASE_URL='postgres://ambotaka@localhost:55432/ambotaka_test' npm test -- feedback.e2e.spec.ts
 
 cd ../mobile-android
 npm test

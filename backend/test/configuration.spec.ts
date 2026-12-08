@@ -35,7 +35,7 @@ describe('configuration', () => {
     process.env.NODE_ENV = 'development';
 
     expect(configuration()).toMatchObject({
-      databaseUrl: 'postgres://roadpulse:roadpulse@localhost:5432/roadpulse',
+      databaseUrl: 'postgres://ambotaka:ambotaka@localhost:5432/ambotaka',
       redisUrl: 'redis://localhost:6379',
     });
   });

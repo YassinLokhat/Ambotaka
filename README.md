@@ -1,4 +1,4 @@
-# RoadPulse — Lots 1 à 8 + préparation TomTom / production
+# Ambotaka — Lots 1 à 8 + préparation TomTom / production
 
 Monorepo (spec v1.1). Ce lot fournit : backend NestJS (monolithe modulaire), PostgreSQL + PostGIS, Redis, Docker, CI, format d'erreur homogène, `/api/v1/health`, Swagger, migrations SQL versionnées.
 
@@ -41,7 +41,7 @@ L'état de session fait foi en local ; les endpoints serveur de sessions viendro
 - `POST /api/v1/reports` (en-tête `X-Installation-Id` = UUID aléatoire généré par l'app) : valide, rapproche d'un incident proche du même type (PostGIS, rayon configurable) ou en crée un.
 - `GET /api/v1/incidents?lat&lon&radiusMeters` · `GET /api/v1/incidents/:id` · `POST /api/v1/incidents/:id/confirmations` (`CONFIRMATION` | `CONTESTATION`, une réponse par installation).
 - Seuils (rayon, durée de vie, confiance, anti-abus) dans la table `system_parameters`, **valeurs initiales à calibrer au pilote**.
-- Tests d'intégration PostGIS : `DATABASE_URL=... npm run migrate && npm test` dans `backend` (ignorés sans `DATABASE_URL`). **Utiliser une base dédiée** (par exemple `roadpulse_test`) : les tests tronquent les tables métier et ne doivent jamais viser la base de démonstration.
+- Tests d'intégration PostGIS : `DATABASE_URL=... npm run migrate && npm test` dans `backend` (ignorés sans `DATABASE_URL`). **Utiliser une base dédiée** (par exemple `ambotaka_test`) : les tests tronquent les tables métier et ne doivent jamais viser la base de démonstration.
 
 ## Lot 5 : trafic communautaire
 

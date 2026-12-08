@@ -126,7 +126,7 @@ le calcul sans contaminer la démonstration, utiliser une base locale et un jeu 
 Les tests automatisés couvrent ce scénario :
 `backend/test/profiles.e2e.spec.ts` (calcul, exclusion des simulés, purge, seuils) et
 `backend/test/estimation.e2e.spec.ts` (priorité du récent, repli profil, seuil RM-24, absence de vitesse
-libre). Les exécuter sur une base dédiée (`roadpulse_test`) : ils tronquent les tables métier.
+libre). Les exécuter sur une base dédiée (`ambotaka_test`) : ils tronquent les tables métier.
 
 ## 8. Limites connues
 

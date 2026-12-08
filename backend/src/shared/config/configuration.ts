@@ -31,7 +31,7 @@ export default (): AppConfig => {
     nodeEnv,
     port: parseInt(process.env.PORT ?? '3000', 10),
     databaseUrl:
-      process.env.DATABASE_URL ?? 'postgres://roadpulse:roadpulse@localhost:5432/roadpulse',
+      process.env.DATABASE_URL ?? 'postgres://ambotaka:ambotaka@localhost:5432/ambotaka',
     redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
     corsOrigins: (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     mapProvider: process.env.MAP_PROVIDER ?? 'tomtom', // décision produit : TomTom (Orbis)

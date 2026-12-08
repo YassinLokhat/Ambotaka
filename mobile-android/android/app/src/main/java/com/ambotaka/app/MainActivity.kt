@@ -1,4 +1,4 @@
-package com.roadpulse.app
+package com.ambotaka.app
 
 import android.os.Build
 import android.os.Bundle

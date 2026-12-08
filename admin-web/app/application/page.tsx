@@ -22,6 +22,11 @@ type RouteOption = {
   durationSeconds: number;
   geometry: { coordinates: [number, number][] };
   estimationSource?: string;
+  estimatedDurationSeconds?: number;
+  recommended?: boolean;
+  score?: number;
+  congestionSegments?: number;
+  trafficDataMode?: string;
 };
 type Trip = { id: string; destination: string; startedAt: string; distanceMeters: number; durationSeconds: number };
 type IncidentType = 'ACCIDENT' | 'EMBOUTEILLAGE' | 'ROUTE_BLOQUEE' | 'TRAVAUX' | 'DANGER' | 'AUTRE';
@@ -83,23 +88,6 @@ function formatDuration(seconds: number) {
   return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
 }
 
-function demoRoutes(origin: MapPoint, destination: MapPoint): RouteOption[] {
-  const latDelta = destination.lat - origin.lat;
-  const lonDelta = destination.lon - origin.lon;
-  const makeCoordinates = (bend: number): [number, number][] => [
-    [origin.lon, origin.lat],
-    [origin.lon + lonDelta * 0.28 + bend, origin.lat + latDelta * 0.25],
-    [origin.lon + lonDelta * 0.55 + bend, origin.lat + latDelta * 0.52],
-    [origin.lon + lonDelta * 0.78, origin.lat + latDelta * 0.78 - bend],
-    [destination.lon, destination.lat],
-  ];
-  const direct = Math.hypot(latDelta * 111_000, lonDelta * 105_000);
-  const distance = Math.max(900, direct * 1.35);
-  return [
-    { id: 'demo-fast', distanceMeters: distance, durationSeconds: Math.max(240, distance / 6.3), geometry: { coordinates: makeCoordinates(0.0014) }, estimationSource: 'DEMO' },
-    { id: 'demo-alt', distanceMeters: distance * 1.18, durationSeconds: Math.max(300, distance / 5.2), geometry: { coordinates: makeCoordinates(-0.0017) }, estimationSource: 'DEMO' },
-  ];
-}
 
 export default function ApplicationPage() {
   const [tab, setTab] = useState<Tab>('map');
@@ -118,6 +106,7 @@ export default function ApplicationPage() {
   const [consent, setConsent] = useState<boolean | null>(null);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequest[]>([]);
   const [trafficStatus, setTrafficStatus] = useState<'CHARGEMENT' | 'OK' | 'DONNEES_INSUFFISANTES' | 'ERREUR'>('CHARGEMENT');
+  const [trafficDataMode, setTrafficDataMode] = useState<'REEL' | 'SIMULE' | 'MIXTE' | 'AUCUNE'>('AUCUNE');
   const [apiOnline, setApiOnline] = useState(false);
   const [apiChecking, setApiChecking] = useState(true);
   const [searching, setSearching] = useState(false);
@@ -141,20 +130,20 @@ export default function ApplicationPage() {
   }));
 
   useEffect(() => {
-    let id = localStorage.getItem('roadpulse-web-installation');
+    let id = localStorage.getItem('ambotaka-web-installation');
     if (!id) {
       id = newId();
-      localStorage.setItem('roadpulse-web-installation', id);
+      localStorage.setItem('ambotaka-web-installation', id);
     }
     setInstallationId(id);
     try {
       const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
-      const saved = JSON.parse(localStorage.getItem('roadpulse-web-trips') ?? '[]') as Trip[];
+      const saved = JSON.parse(localStorage.getItem('ambotaka-web-trips') ?? '[]') as Trip[];
       const retained = saved.filter((trip) => new Date(trip.startedAt).getTime() >= cutoff);
       setTrips(retained);
-      localStorage.setItem('roadpulse-web-trips', JSON.stringify(retained));
+      localStorage.setItem('ambotaka-web-trips', JSON.stringify(retained));
     } catch {
-      localStorage.removeItem('roadpulse-web-trips');
+      localStorage.removeItem('ambotaka-web-trips');
     }
   }, []);
 
@@ -166,7 +155,7 @@ export default function ApplicationPage() {
     setTrafficStatus('CHARGEMENT');
     void Promise.allSettled([
       apiRequest<{ incidents: Incident[] }>(`incidents?${query}`, installationId),
-      apiRequest<{ status: 'OK' | 'DONNEES_INSUFFISANTES'; segments: MapTraffic[] }>(`traffic?${origin.lat ? `lat=${origin.lat}&lon=${origin.lon}` : ''}&radiusMeters=3000`, installationId),
+      apiRequest<{ status: 'OK' | 'DONNEES_INSUFFISANTES'; dataMode: 'REEL' | 'SIMULE' | 'MIXTE' | 'AUCUNE'; segments: MapTraffic[] }>(`traffic?lat=${origin.lat}&lon=${origin.lon}&radiusMeters=3000`, installationId),
     ]).then(([incidentResult, trafficResult]) => {
       if (cancelled) return;
       const incidentsOk = incidentResult.status === 'fulfilled';
@@ -175,9 +164,11 @@ export default function ApplicationPage() {
       if (trafficOk) {
         setTrafficSegments(trafficResult.value.segments);
         setTrafficStatus(trafficResult.value.status);
+        setTrafficDataMode(trafficResult.value.dataMode ?? 'AUCUNE');
       } else {
         setTrafficSegments([]);
         setTrafficStatus('ERREUR');
+        setTrafficDataMode('AUCUNE');
       }
       setApiOnline(incidentsOk || trafficOk);
       setApiChecking(false);
@@ -255,10 +246,10 @@ export default function ApplicationPage() {
         setApiOnline(true);
       } catch {
         if (cancelled) return;
-        const demo = demoRoutes(origin, destination);
-        setRoutes(demo);
-        setSelectedRouteId(demo[0].id);
+        setRoutes([]);
+        setSelectedRouteId(null);
         setApiOnline(false);
+        setSearchError('Impossible de calculer un itinéraire : le service de routage est indisponible.');
       } finally {
         if (!cancelled) setRouteLoading(false);
       }
@@ -342,7 +333,7 @@ export default function ApplicationPage() {
     };
     const next = [trip, ...trips];
     setTrips(next);
-    localStorage.setItem('roadpulse-web-trips', JSON.stringify(next));
+    localStorage.setItem('ambotaka-web-trips', JSON.stringify(next));
     setNavigationActive(false);
     setNavigationStartedAt(null);
     setToast('Trajet ajouté à votre historique local.');
@@ -404,7 +395,7 @@ export default function ApplicationPage() {
   function removeTrip(id: string) {
     const next = trips.filter((trip) => trip.id !== id);
     setTrips(next);
-    localStorage.setItem('roadpulse-web-trips', JSON.stringify(next));
+    localStorage.setItem('ambotaka-web-trips', JSON.stringify(next));
   }
 
   async function respondToIncident(kind: 'CONFIRMATION' | 'CONTESTATION') {
@@ -438,9 +429,9 @@ export default function ApplicationPage() {
   return (
     <main className={styles.shell}>
       <header className={styles.topbar}>
-        <a className={styles.brand} href="/application" aria-label="RoadPulse, accueil">
+        <a className={styles.brand} href="/application" aria-label="Ambotaka, accueil">
           <span className={styles.brandMark}><Navigation size={19} strokeWidth={2.7} /></span>
-          <span><strong>RoadPulse</strong><small>Trajets communautaires</small></span>
+          <span><strong>Ambotaka</strong><small>Trajets communautaires</small></span>
         </a>
         <nav className={styles.tabs} aria-label="Navigation principale">
           {tabs.map(({ id, label, icon: Icon }) => (
@@ -525,11 +516,18 @@ export default function ApplicationPage() {
                         <button key={route.id} type="button" aria-pressed={selectedRouteId === route.id} className={`${styles.routeOption} ${selectedRouteId === route.id ? styles.routeSelected : ''}`} onClick={() => setSelectedRouteId(route.id)}>
                           <span className={styles.routeRadio} aria-hidden="true">{selectedRouteId === route.id && <span />}</span>
                           <span className={styles.routeDetails}>
-                            <strong>{formatDuration(route.durationSeconds)}</strong>
-                            <small>{formatDistance(route.distanceMeters)} · {index === 0 ? 'Le plus rapide' : 'Alternative'}{route.estimationSource === 'DEMO' ? ' · estimation démo' : ''}</small>
+                            <strong>{formatDuration(route.estimatedDurationSeconds ?? route.durationSeconds)}</strong>
+                            <small>{formatDistance(route.distanceMeters)} · {route.recommended ? 'Recommandé' : index === 0 ? 'Alternative prioritaire' : 'Alternative'}{typeof route.congestionSegments === 'number' ? ` · ${route.congestionSegments} congestionné(s)` : ''}</small>
+                            {typeof route.score === 'number' && <small>Score multicritère {Math.round(route.score)}/100</small>}
                           </span>
                           <span className={`${styles.routeTag} ${route.estimationSource === 'DEMO' ? styles.routeTagDemo : ''}`}>
-                            {route.estimationSource === 'DEMO' ? 'DÉMO' : route.estimationSource === 'TRAFIC_RECENT' ? 'TRAFIC MESURÉ' : 'DURÉE DE RÉFÉRENCE'}
+                            {route.estimationSource === 'DEMO'
+                              ? 'DÉMO'
+                              : route.estimationSource === 'TRAFIC_RECENT'
+                                ? 'TRAFIC MESURÉ'
+                                : route.estimationSource === 'PROFIL_HISTORIQUE'
+                                  ? 'PROFIL HISTORIQUE'
+                                  : 'DURÉE DE RÉFÉRENCE'}
                           </span>
                         </button>
                       ))}
@@ -556,7 +554,7 @@ export default function ApplicationPage() {
                   </section>
                 </>
               )}
-              <footer className={styles.sidebarFooter}><span>© OpenStreetMap</span><span>RoadPulse · Web</span></footer>
+              <footer className={styles.sidebarFooter}><span>© OpenStreetMap</span><span>Ambotaka · Web</span></footer>
             </aside>
             <section className={styles.mapStage} aria-label="Carte des environs">
               <ApplicationMap
@@ -570,7 +568,17 @@ export default function ApplicationPage() {
               />
               <div className={styles.mapBadge}>
                 <span className={`${styles.liveDot} ${trafficStatus === 'OK' ? '' : trafficStatus === 'ERREUR' ? styles.liveDotError : styles.liveDotWarning}`} /> Antananarivo <span>·</span>
-                {trafficStatus === 'OK' ? `${trafficSegments.length} tronçons mesurés` : trafficStatus === 'DONNEES_INSUFFISANTES' ? 'Données trafic insuffisantes' : trafficStatus === 'ERREUR' ? 'Trafic indisponible' : 'Chargement du trafic'}
+                {trafficStatus === 'OK'
+                  ? trafficDataMode === 'SIMULE'
+                    ? `${trafficSegments.length} tronçons simulés`
+                    : trafficDataMode === 'MIXTE'
+                      ? `${trafficSegments.length} tronçons · trafic mixte`
+                      : `${trafficSegments.length} tronçons mesurés`
+                  : trafficStatus === 'DONNEES_INSUFFISANTES'
+                    ? 'Données trafic insuffisantes'
+                    : trafficStatus === 'ERREUR'
+                      ? 'Trafic indisponible'
+                      : 'Chargement du trafic'}
               </div>
               {!destination && <div className={styles.mapTip}><MapPin size={15} /> Touchez la carte pour choisir une destination</div>}
               <button type="button" className={styles.mapLocate} onClick={locateMe} disabled={locating} aria-label="Centrer sur ma position" title="Centrer sur ma position">

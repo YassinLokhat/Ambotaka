@@ -33,6 +33,16 @@ export interface RouteOption {
   estimationSource: EstimationSource; estimationSources?: EstimationSource[];
   estimationConfidence?: number; coverage?: number; dataInsufficient?: boolean;
   trafficDataMode?: TrafficDataMode;
+  recommended?: boolean;
+  score?: number;
+  criteriaScores?: {
+    time: number; congestion: number; distance: number; incidents: number; reliability: number;
+  };
+  explanation?: string[];
+  congestionSegments?: number;
+  incidentCount?: number;
+  realDelaySeconds?: number;
+  simulatedDelaySeconds?: number;
   steps?: { instruction: string; distanceMeters: number; location: [number, number] }[];
 }
 
@@ -66,6 +76,10 @@ export interface Recommendation {
   estimationSource: EstimationSource; estimationSources?: EstimationSource[];
   estimationConfidence?: number; estimationCoverage?: number; dataInsufficient?: boolean;
   trafficDataMode?: TrafficDataMode;
+  score?: number | null;
+  proposedScore?: number | null;
+  currentCriteriaScores?: { time: number; congestion: number; distance: number; incidents: number; reliability: number } | null;
+  proposedCriteriaScores?: { time: number; congestion: number; distance: number; incidents: number; reliability: number } | null;
   currentRoute: { durationSeconds: number; adjustedDurationSeconds: number };
   proposedRoute: {
     id: string; distanceMeters: number; durationSeconds: number; adjustedDurationSeconds: number;

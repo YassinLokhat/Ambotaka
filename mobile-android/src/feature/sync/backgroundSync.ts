@@ -2,7 +2,7 @@ import * as BackgroundFetch from 'expo-background-fetch';
 import * as TaskManager from 'expo-task-manager';
 import { syncNow } from './syncService';
 
-export const SYNC_TASK = 'roadpulse-sync';
+export const SYNC_TASK = 'ambotaka-sync';
 
 // Doit être défini au niveau module (importé par le layout racine). Android limite et peut différer ces tâches :
 // la synchronisation est aussi déclenchée à l'ouverture, au retour au premier plan et après chaque action.

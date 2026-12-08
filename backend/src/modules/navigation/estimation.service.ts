@@ -10,7 +10,8 @@ import { RouteEstimation, SourceEstimation, TrafficDataMode } from './estimation
 
 type TrafficDbRow = {
   segment_id: string; direction: number; mean_speed_kph: number; confidence: number;
-  simulated: boolean; free_flow_kph: number | null; seg_len: number; seg_az: number; route_az: number;
+  simulated: boolean; state: 'FLUIDE' | 'RALENTI' | 'CONGESTIONNE' | 'INCONNU';
+  free_flow_kph: number | null; seg_len: number; seg_az: number; route_az: number;
 };
 
 type ProfileDbRow = {
@@ -32,7 +33,7 @@ WITH r AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g),
          AND (simulated = true OR sample_count >= 5)
        ORDER BY segment_id, direction, simulated ASC, window_start DESC
      )
-SELECT t.segment_id, t.direction, t.mean_speed_kph, t.confidence, t.simulated, s.free_flow_kph,
+SELECT t.segment_id, t.direction, t.mean_speed_kph, t.confidence, t.simulated, t.state, s.free_flow_kph,
        ST_Length(s.geom::geography) AS seg_len,
        degrees(ST_Azimuth(ST_StartPoint(s.geom), ST_EndPoint(s.geom))) AS seg_az,
        degrees(ST_Azimuth(ST_LineInterpolatePoint(r.g, GREATEST(l.f - 0.002, 0)),
@@ -97,14 +98,23 @@ export class EstimationService {
       r.free_flow_kph != null && r.free_flow_kph > 0 && directionMatches(r.direction, r.seg_az, r.route_az));
     const trafficSegments = new Set(trafficRows.map((r) => r.segment_id));
     let trafficDelay = 0, trafficLen = 0, trafficDelayW = 0, trafficDelayConf = 0, trafficLenConf = 0;
-    let trafficSpeedW = 0, trafficSimulated = false;
+    let trafficSpeedW = 0, realTrafficLen = 0, simulatedTrafficLen = 0;
+    let realDelay = 0, simulatedDelay = 0;
+    let realDelayConf = 0, simulatedDelayConf = 0;
+    const congestionSegments = trafficRows.filter((r) => r.state === 'CONGESTIONNE').length;
     for (const row of trafficRows) {
       const d = trafficDelaySeconds(row, routeAvgKph);
       trafficLen += row.seg_len;
       trafficLenConf += row.seg_len * row.confidence;
-      if (row.simulated) trafficSimulated = true;
+      if (row.simulated) simulatedTrafficLen += row.seg_len;
+      else realTrafficLen += row.seg_len;
       if (d > 0) {
         trafficDelay += d; trafficDelayW += d; trafficDelayConf += d * row.confidence; trafficSpeedW += d * row.mean_speed_kph;
+        if (row.simulated) {
+          simulatedDelay += d; simulatedDelayConf += d * row.confidence;
+        } else {
+          realDelay += d; realDelayConf += d * row.confidence;
+        }
       }
     }
     const trafficConfidence = trafficDelayW > 0
@@ -132,13 +142,32 @@ export class EstimationService {
       : profileLen > 0 ? profileLenConf / profileLen : 0;
 
     const evidence: Evidence[] = [];
-    if (trafficDelay > 0) {
+    if (realDelay > 0) {
+      const realRows = trafficRows.filter((r) => !r.simulated);
+      const realLength = realRows.reduce((sum, r) => sum + r.seg_len, 0);
+      const realSpeedW = realRows.reduce((sum, r) => {
+        const d = trafficDelaySeconds(r, routeAvgKph);
+        return sum + (d > 0 ? d * r.mean_speed_kph : 0);
+      }, 0);
       evidence.push({
-        kind: 'TRAFFIC', delaySeconds: trafficDelay, confidence: round2(trafficConfidence),
-        simulated: trafficSimulated,
-        label: trafficSimulated
-          ? `Ralentissements simulés pour la démonstration sur ${(trafficLen / 1000).toFixed(1)} km (environ ${Math.round(trafficSpeedW / trafficDelay)} km/h)`
-          : `Ralentissements mesurés par d’autres conducteurs sur ${(trafficLen / 1000).toFixed(1)} km (environ ${Math.round(trafficSpeedW / trafficDelay)} km/h)`,
+        kind: 'TRAFFIC', delaySeconds: realDelay,
+        confidence: round2(realDelay > 0 ? realDelayConf / realDelay : trafficConfidence),
+        simulated: false,
+        label: `Ralentissements mesurés par d’autres conducteurs sur ${(realLength / 1000).toFixed(1)} km (environ ${Math.round(realSpeedW / realDelay)} km/h)`,
+      });
+    }
+    if (simulatedDelay > 0) {
+      const simulatedRows = trafficRows.filter((r) => r.simulated);
+      const simulatedLength = simulatedRows.reduce((sum, r) => sum + r.seg_len, 0);
+      const simulatedSpeedW = simulatedRows.reduce((sum, r) => {
+        const d = trafficDelaySeconds(r, routeAvgKph);
+        return sum + (d > 0 ? d * r.mean_speed_kph : 0);
+      }, 0);
+      evidence.push({
+        kind: 'TRAFFIC', delaySeconds: simulatedDelay,
+        confidence: round2(simulatedDelay > 0 ? simulatedDelayConf / simulatedDelay : trafficConfidence),
+        simulated: true,
+        label: `Ralentissements simulés pour la démonstration sur ${(simulatedLength / 1000).toFixed(1)} km (environ ${Math.round(simulatedSpeedW / simulatedDelay)} km/h)`,
       });
     }
     if (profileDelay > 0) {
@@ -173,6 +202,12 @@ export class EstimationService {
       trafficDataMode: trafficMode(trafficRows),
       evidence,
       profileSlot: profileEnabled ? { dayOfWeek: clock.dayOfWeek, slot: clock.slot } : null,
+      congestionSegments,
+      incidentCount: 0,
+      realCoverage: Math.min(1, realTrafficLen / Math.max(route.distanceMeters, 1)),
+      simulatedCoverage: Math.min(1, simulatedTrafficLen / Math.max(route.distanceMeters, 1)),
+      realDelaySeconds: realDelay,
+      simulatedDelaySeconds: simulatedDelay,
     };
   }
 }
@@ -196,6 +231,12 @@ function referenceEstimation(route: RouteResult): RouteEstimation {
     trafficDataMode: 'AUCUNE',
     evidence: [],
     profileSlot: null,
+    congestionSegments: 0,
+    incidentCount: 0,
+    realCoverage: 0,
+    simulatedCoverage: 0,
+    realDelaySeconds: 0,
+    simulatedDelaySeconds: 0,
   };
 }
 

@@ -5,7 +5,7 @@ let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 /** Base locale unique (spec §11.1) : sessions, résumés, réglages, file d'observations. */
 export function getDb() {
   if (!dbPromise) {
-    dbPromise = SQLite.openDatabaseAsync('roadpulse.db').then(async (d) => {
+    dbPromise = SQLite.openDatabaseAsync('ambotaka.db').then(async (d) => {
       await d.execAsync(`
         PRAGMA journal_mode = WAL;
         CREATE TABLE IF NOT EXISTS navigation_sessions (

@@ -22,7 +22,7 @@ export const NOTIFICATION_TEXTS = {
   deletionDone: { title: 'Données supprimées', body: 'Votre demande de suppression a été confirmée par le serveur.' },
   deletionBlocked: {
     title: 'Suppression en attente',
-    body: 'Une demande de suppression n’a pas pu aboutir depuis plusieurs heures. Ouvrez RoadPulse pour la relancer.',
+    body: 'Une demande de suppression n’a pas pu aboutir depuis plusieurs heures. Ouvrez Ambotaka pour la relancer.',
   },
 } as const;
 

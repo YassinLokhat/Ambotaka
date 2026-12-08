@@ -141,14 +141,20 @@ export default function Home() {
         {routes.loading && <ActivityIndicator color={theme.accent} />}
         {routes.error && <Text style={s.error}>{routes.error}</Text>}
 
-        {routes.routes.map((r, i) => {
+        {routes.routes.map((r) => {
           const active = r.id === routes.selectedId;
           return (
             <Pressable key={r.id} onPress={() => routes.setSelectedId(r.id)} style={[s.card, active && s.cardActive]}>
               <View style={{ flex: 1 }}>
                 <Text style={s.duration}>{formatDuration(r.estimatedDurationSeconds ?? r.durationSeconds)}</Text>
-                <Text style={s.meta}>{formatDistance(r.distanceMeters)} · {i === 0 ? 'Le plus rapide' : 'Alternative'}</Text>
+                <Text style={s.meta}>{formatDistance(r.distanceMeters)} · {r.recommended !== false ? 'Recommandé' : 'Alternative'}</Text>
                 <Text style={s.prov}>{routeProvenance(r)}</Text>
+                {typeof r.congestionSegments === 'number' && (
+                  <Text style={s.prov}>
+                    {r.congestionSegments === 0 ? 'Congestion faible détectée' : `${r.congestionSegments} segment${r.congestionSegments > 1 ? 's' : ''} congestionné${r.congestionSegments > 1 ? 's' : ''}`}
+                    {typeof r.score === 'number' ? ` · score ${Math.round(r.score)}/100` : ''}
+                  </Text>
+                )}
               </View>
             </Pressable>
           );

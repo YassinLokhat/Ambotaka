@@ -16,6 +16,7 @@ export interface MapIncident extends MapPoint {
 export interface MapTraffic {
   segmentId: string;
   state: 'FLUIDE' | 'RALENTI' | 'CONGESTIONNE' | 'INCONNU';
+  simulated?: boolean;
   geometry: { coordinates: [number, number][] };
 }
 
@@ -69,46 +70,55 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
 
     map.once('load', () => {
-      map.addSource('roadpulse-traffic', { type: 'geojson', data: EMPTY as never });
-      map.addSource('roadpulse-route', { type: 'geojson', data: EMPTY as never });
-      map.addSource('roadpulse-incidents', { type: 'geojson', data: EMPTY as never });
-      map.addSource('roadpulse-origin', { type: 'geojson', data: EMPTY as never });
-      map.addSource('roadpulse-destination', { type: 'geojson', data: EMPTY as never });
+      map.addSource('ambotaka-traffic', { type: 'geojson', data: EMPTY as never });
+      map.addSource('ambotaka-route', { type: 'geojson', data: EMPTY as never });
+      map.addSource('ambotaka-incidents', { type: 'geojson', data: EMPTY as never });
+      map.addSource('ambotaka-origin', { type: 'geojson', data: EMPTY as never });
+      map.addSource('ambotaka-destination', { type: 'geojson', data: EMPTY as never });
 
       map.addLayer({
-        id: 'roadpulse-traffic-lines', type: 'line', source: 'roadpulse-traffic',
+        id: 'ambotaka-traffic-real', type: 'line', source: 'ambotaka-traffic',
+        filter: ['!=', ['get', 'simulated'], true],
         paint: {
           'line-color': ['match', ['get', 'state'], 'FLUIDE', '#238a63', 'RALENTI', '#d89b23', 'CONGESTIONNE', '#d9574f', '#87938f'],
           'line-width': 4, 'line-opacity': 0.8,
         },
       });
       map.addLayer({
-        id: 'roadpulse-route-line', type: 'line', source: 'roadpulse-route',
+        id: 'ambotaka-traffic-simulated', type: 'line', source: 'ambotaka-traffic',
+        filter: ['==', ['get', 'simulated'], true],
+        paint: {
+          'line-color': ['match', ['get', 'state'], 'FLUIDE', '#238a63', 'RALENTI', '#d89b23', 'CONGESTIONNE', '#d9574f', '#87938f'],
+          'line-width': 4, 'line-opacity': 0.55, 'line-dasharray': [2, 2],
+        },
+      });
+      map.addLayer({
+        id: 'ambotaka-route-line', type: 'line', source: 'ambotaka-route',
         paint: { 'line-color': '#138b6a', 'line-width': 6, 'line-opacity': 0.9 },
       });
       map.addLayer({
-        id: 'roadpulse-incident-points', type: 'circle', source: 'roadpulse-incidents',
+        id: 'ambotaka-incident-points', type: 'circle', source: 'ambotaka-incidents',
         paint: { 'circle-radius': 8, 'circle-color': '#e84e55', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 },
       });
       map.addLayer({
-        id: 'roadpulse-origin-point', type: 'circle', source: 'roadpulse-origin',
+        id: 'ambotaka-origin-point', type: 'circle', source: 'ambotaka-origin',
         paint: { 'circle-radius': 8, 'circle-color': '#146b9c', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 },
       });
       map.addLayer({
-        id: 'roadpulse-destination-point', type: 'circle', source: 'roadpulse-destination',
+        id: 'ambotaka-destination-point', type: 'circle', source: 'ambotaka-destination',
         paint: { 'circle-radius': 9, 'circle-color': '#ef684f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 },
       });
 
       map.on('click', (event: MapMouseEvent) => {
-        const hit = map.queryRenderedFeatures(event.point, { layers: ['roadpulse-incident-points'] })[0];
+        const hit = map.queryRenderedFeatures(event.point, { layers: ['ambotaka-incident-points'] })[0];
         if (hit?.properties?.id) {
           callbacksRef.current.onPressIncident(String(hit.properties.id));
           return;
         }
         callbacksRef.current.onMapPick({ lat: event.lngLat.lat, lon: event.lngLat.lng });
       });
-      map.on('mouseenter', 'roadpulse-incident-points', () => { map.getCanvas().style.cursor = 'pointer'; });
-      map.on('mouseleave', 'roadpulse-incident-points', () => { map.getCanvas().style.cursor = ''; });
+      map.on('mouseenter', 'ambotaka-incident-points', () => { map.getCanvas().style.cursor = 'pointer'; });
+      map.on('mouseleave', 'ambotaka-incident-points', () => { map.getCanvas().style.cursor = ''; });
       setMapReady(true);
     });
 
@@ -133,11 +143,11 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
       features: traffic.map((segment) => ({
         type: 'Feature',
         id: segment.segmentId,
-        properties: { state: segment.state },
+        properties: { state: segment.state, simulated: segment.simulated === true },
         geometry: { type: 'LineString', coordinates: segment.geometry.coordinates },
       })),
     };
-    geoJsonSource(map, 'roadpulse-traffic')?.setData(trafficData as never);
+    geoJsonSource(map, 'ambotaka-traffic')?.setData(trafficData as never);
   }, [traffic, mapReady]);
 
   useEffect(() => {
@@ -164,10 +174,10 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
       type: 'FeatureCollection',
       features: destination ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [destination.lon, destination.lat] } }] : [],
     };
-    geoJsonSource(map, 'roadpulse-route')?.setData(routeData as never);
-    geoJsonSource(map, 'roadpulse-incidents')?.setData(incidentData as never);
-    geoJsonSource(map, 'roadpulse-origin')?.setData(originData as never);
-    geoJsonSource(map, 'roadpulse-destination')?.setData(destinationData as never);
+    geoJsonSource(map, 'ambotaka-route')?.setData(routeData as never);
+    geoJsonSource(map, 'ambotaka-incidents')?.setData(incidentData as never);
+    geoJsonSource(map, 'ambotaka-origin')?.setData(originData as never);
+    geoJsonSource(map, 'ambotaka-destination')?.setData(destinationData as never);
   }, [destination, incidents, origin, routeCoordinates, mapReady]);
 
   return <div ref={containerRef} className="application-map" aria-label="Carte interactive des environs" />;

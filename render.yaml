@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: roadpulse-api
+    name: ambotaka-api
     runtime: node
     region: singapore
     plan: free
@@ -14,12 +14,12 @@ services:
         value: production
       - key: DATABASE_URL
         fromDatabase:
-          name: roadpulse-db
+          name: ambotaka-db
           property: connectionString
       - key: REDIS_URL
         fromService:
           type: keyvalue
-          name: roadpulse-redis
+          name: ambotaka-redis
           property: connectionString
       - key: JWT_SECRET
         generateValue: true
@@ -39,7 +39,7 @@ services:
         value: "1"
 
   - type: web
-    name: roadpulse-admin-web
+    name: ambotaka-admin-web
     runtime: node
     region: singapore
     plan: free
@@ -52,10 +52,10 @@ services:
       - key: NODE_ENV
         value: production
       - key: BACKEND_URL
-        value: https://roadpulse-api-7ffl.onrender.com/api/v1
+        sync: false
 
   - type: keyvalue
-    name: roadpulse-redis
+    name: ambotaka-redis
     region: singapore
     plan: free
     ipAllowList: []
@@ -63,10 +63,10 @@ services:
     persistenceMode: "off"
 
 databases:
-  - name: roadpulse-db
+  - name: ambotaka-db
     region: singapore
     plan: free
     postgresMajorVersion: "16"
-    databaseName: roadpulse
-    user: roadpulse
+    databaseName: ambotaka
+    user: ambotaka
     ipAllowList: []

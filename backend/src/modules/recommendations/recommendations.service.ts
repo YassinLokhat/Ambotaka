@@ -10,6 +10,7 @@ import { ProviderUnavailableError, ROUTING_PROVIDER, RouteResult, RoutingProvide
 import { EvaluateDto } from './dto/recommendations.dto';
 import { overlapFraction, routeHash } from './geo';
 import { decide, Evidence, formatMotif, MinIntervalLimiter } from './reco-logic';
+import { scoreRoutes } from './multicriteria-logic';
 
 const TYPE_FR: Record<string, string> = {
   ACCIDENT: 'Accident', EMBOUTEILLAGE: 'Embouteillage', ROUTE_BLOQUEE: 'Route bloquée', TRAVAUX: 'Travaux', DANGER: 'Danger', AUTRE: 'Incident',
@@ -61,6 +62,7 @@ export class RecommendationsService implements OnModuleInit {
       evidence.push({
         kind: 'INCIDENT', delaySeconds: pen, confidence: i.confidence, distanceAheadMeters: Math.round(i.ahead_m),
         label: `${TYPE_FR[i.type] ?? 'Incident'} ${i.status === 'CONFIRME' ? 'confirmé' : 'signalé'} à ${Math.round(i.ahead_m)} m devant vous`,
+        blocking: i.status === 'CONFIRME' && i.type === 'ROUTE_BLOQUEE',
       });
     }
     return evidence;
@@ -103,15 +105,45 @@ export class RecommendationsService implements OnModuleInit {
     const curEst = await this.estimation.estimate(current);
     const curEv = [...curEst.evidence, ...(await this.incidentsFor(current, p))];
     const curAdj = current.durationSeconds + curEv.reduce((s, e) => s + e.delaySeconds, 0);
-    let bestAlt: { r: RouteResult; adj: number; est: RouteEstimation } | null = null;
+    let bestAlt: { r: RouteResult; adj: number; est: RouteEstimation; ev: Evidence[] } | null = null;
+    const alternativeMap = new Map<RouteResult, { adj: number; est: RouteEstimation; ev: Evidence[] }>();
     for (const alt of alternatives) {
       const altEst = await this.estimation.estimate(alt);
       const altEv = [...altEst.evidence, ...(await this.incidentsFor(alt, p))];
       const adj = alt.durationSeconds + altEv.reduce((s, e) => s + e.delaySeconds, 0);
-      if (!bestAlt || adj < bestAlt.adj) bestAlt = { r: alt, adj, est: altEst };
+      alternativeMap.set(alt, { adj, est: altEst, ev: altEv });
+    }
+    const scoredCandidates = scoreRoutes([
+      { route: current, estimation: { ...curEst, evidence: curEv } },
+      ...alternatives.map((alt) => {
+        const altData = alternativeMap.get(alt)!;
+        return { route: alt, estimation: { ...altData.est, evidence: altData.ev } };
+      }),
+    ], p).filter((item) => !item.blocked);
+    const scoredUsable = scoredCandidates.length
+      ? scoredCandidates
+      : scoreRoutes([
+        { route: current, estimation: { ...curEst, evidence: curEv } },
+        ...alternatives.map((alt) => {
+          const altData = alternativeMap.get(alt)!;
+          return { route: alt, estimation: { ...altData.est, evidence: altData.ev } };
+        }),
+      ], p);
+    scoredUsable.sort((a, b) => b.total - a.total);
+    const scoredCurrent = scoredUsable.find((item) => item.route.id === current.id);
+    const scoredBest = scoredUsable.find((item) => item.route.id !== current.id);
+    if (scoredBest) {
+      const altData = alternativeMap.get(scoredBest.route)!;
+      bestAlt = { r: scoredBest.route, adj: altData.adj, est: altData.est, ev: altData.ev };
     }
     const verdict = decide(curAdj, bestAlt!.adj, curEv, p);
     if (!verdict.ok) return { recommendation: null, reason: verdict.reason };
+    if (scoredCurrent && scoredBest && (
+      verdict.gain < p['reco.hysteresisGainSeconds']
+      || scoredBest.total - scoredCurrent.total < p['reco.hysteresisScoreDifference']
+    )) {
+      return { recommendation: null, reason: 'NO_BETTER_ROUTE' };
+    }
 
     const hash = routeHash(bestAlt!.r.geometry.coordinates);
     const ignored = await this.db.query(
@@ -143,6 +175,10 @@ export class RecommendationsService implements OnModuleInit {
         estimationCoverage: curEst.coverage,
         dataInsufficient: curEst.dataInsufficient,
         trafficDataMode,
+        score: scoredCurrent ? Math.round(scoredCurrent.total * 100) / 100 : null,
+        proposedScore: scoredBest ? Math.round(scoredBest.total * 100) / 100 : null,
+        currentCriteriaScores: scoredCurrent?.criteria ?? null,
+        proposedCriteriaScores: scoredBest?.criteria ?? null,
         currentRoute: {
           ...rec.currentRoute,
           estimationSource: curEst.estimationSource,

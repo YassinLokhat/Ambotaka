@@ -19,7 +19,7 @@ async function bootstrap() {
 
   const doc = SwaggerModule.createDocument(
     app,
-    new DocumentBuilder().setTitle('RoadPulse API').setVersion('0.1.0').build(),
+    new DocumentBuilder().setTitle('Ambotaka API').setVersion('0.1.0').build(),
   );
   SwaggerModule.setup('api/docs', app, doc);
 

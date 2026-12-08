@@ -41,7 +41,7 @@ export interface ProfileRecomputeResult {
   finishedAt: string;
 }
 
-const LOCK_KEY = 'roadpulse.historical_profiles';
+const LOCK_KEY = 'ambotaka.historical_profiles';
 const CHUNK = 500;
 
 const AGGREGATE_SQL = `

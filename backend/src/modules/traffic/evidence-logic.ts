@@ -10,6 +10,8 @@ export interface Evidence {
   distanceAheadMeters?: number;
   /** Preuve issue de la simulation de démonstration : à ne jamais présenter comme une mesure réelle. */
   simulated?: boolean;
+  /** Incident confirmé empêchant l'emprunt du tronçon. */
+  blocking?: boolean;
 }
 
 export interface TrafficRow {

@@ -26,6 +26,9 @@ export function RecommendationCard({ rec, error, onAccept, onIgnore }: {
       <Text style={s.meta}>
         Confiance {Math.round(rec.confidence * 100)} % · durée du fournisseur ajustée par {simulated ? 'le trafic simulé de démonstration' : sourceLabel} · offre valable {left} s
       </Text>
+      {typeof rec.score === 'number' && typeof rec.proposedScore === 'number' && (
+        <Text style={s.meta}>Scores multicritères : {Math.round(rec.score)}/100 courant · {Math.round(rec.proposedScore)}/100 proposé</Text>
+      )}
       {simulated && <Text style={s.demo}>Démonstration : retards simulés, jamais présentés comme une mesure réelle.</Text>}
       {error && <Text style={s.error}>{error}</Text>}
       <View style={s.row}>

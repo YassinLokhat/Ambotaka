@@ -33,7 +33,7 @@ export default function Login() {
         <form onSubmit={submit} className="login-form">
           <div>
             <div className="console-brand-mark mb-5"><Activity size={21} aria-hidden="true" /></div>
-            <div className="font-mono text-xs font-bold uppercase tracking-[0.22em] text-signal">RoadPulse · Supervision</div>
+            <div className="font-mono text-xs font-bold uppercase tracking-[0.22em] text-signal">Ambotaka · Supervision</div>
             <h1 className="mt-2 text-[26px] font-bold leading-tight tracking-tight">Bienvenue</h1>
             <p className="mt-2 text-sm leading-relaxed text-muted">Connectez-vous pour accéder à la console d’administration.</p>
           </div>

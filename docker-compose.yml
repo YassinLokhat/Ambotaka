@@ -2,13 +2,13 @@ services:
   postgres:
     image: postgis/postgis:16-3.4
     environment:
-      POSTGRES_USER: roadpulse
-      POSTGRES_PASSWORD: roadpulse
-      POSTGRES_DB: roadpulse
+      POSTGRES_USER: ambotaka
+      POSTGRES_PASSWORD: ambotaka
+      POSTGRES_DB: ambotaka
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U roadpulse"]
+      test: ["CMD-SHELL", "pg_isready -U ambotaka"]
       interval: 5s
       retries: 10
   redis:
@@ -23,7 +23,7 @@ services:
     build: ./backend
     env_file: .env
     environment:
-      DATABASE_URL: postgres://roadpulse:roadpulse@postgres:5432/roadpulse
+      DATABASE_URL: postgres://ambotaka:ambotaka@postgres:5432/ambotaka
       REDIS_URL: redis://redis:6379
     ports: ["3000:3000"]
     depends_on:

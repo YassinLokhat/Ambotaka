@@ -1,4 +1,4 @@
-# RoadPulse — Console d'administration
+# Ambotaka — Console d'administration
 
 Next.js 14 (App Router) + Tailwind. Voir le README racine (Lot 8) pour l'amorçage et la sécurité.
 

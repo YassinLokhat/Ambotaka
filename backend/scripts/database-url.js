@@ -1,4 +1,4 @@
-const LOCAL_DATABASE_URL = 'postgres://roadpulse:roadpulse@localhost:5432/roadpulse';
+const LOCAL_DATABASE_URL = 'postgres://ambotaka:ambotaka@localhost:5432/ambotaka';
 
 module.exports = function databaseUrl(env = process.env) {
   const configuredUrl = env.DATABASE_URL?.trim();

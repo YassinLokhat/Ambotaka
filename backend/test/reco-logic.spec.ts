@@ -3,6 +3,7 @@ import { overlapFraction } from '../src/modules/recommendations/geo';
 import {
   decide, directionMatches, evidenceConfidence, MinIntervalLimiter, trafficDelaySeconds,
 } from '../src/modules/recommendations/reco-logic';
+import { scoreRoutes } from '../src/modules/recommendations/multicriteria-logic';
 
 const row = { mean_speed_kph: 8, free_flow_kph: 50, direction: 1, seg_len: 150, seg_az: 0, route_az: 0, confidence: 0.8 };
 
@@ -49,5 +50,37 @@ describe('logique de recommandation', () => {
     const far: [number, number][] = [[47.53, -18.92], [47.53, -18.9]];
     expect(overlapFraction(a, near, 40)).toBe(1);
     expect(overlapFraction(a, far, 40)).toBe(0);
+  });
+  it('normalise les cinq critères et évite la division par zéro', () => {
+    const estimation = (duration: number, congestionSegments = 0) => ({
+      providerDurationSeconds: duration,
+      estimatedDurationSeconds: duration,
+      estimationSource: 'DUREE_REFERENCE' as const,
+      estimationSources: [],
+      confidence: 0.8,
+      coverage: 0.8,
+      dataInsufficient: false,
+      trafficDataMode: 'REEL' as const,
+      evidence: [],
+      profileSlot: null,
+      congestionSegments,
+      incidentCount: 0,
+    });
+    const route = (id: string, distance: number) => ({
+      id, distanceMeters: distance, durationSeconds: 600,
+      geometry: { type: 'LineString' as const, coordinates: [] as [number, number][] }, steps: [],
+    });
+    const scored = scoreRoutes([
+      { route: route('a', 1000), estimation: estimation(600, 1) },
+      { route: route('b', 1200), estimation: estimation(720, 3) },
+    ], p);
+    expect(scored[0].route.id).toBe('a');
+    expect(scored[0].criteria.time).toBeGreaterThan(scored[1].criteria.time);
+    expect(scored[0].criteria.congestion).toBeGreaterThan(scored[1].criteria.congestion);
+    expect(scored[0].criteria.reliability).toBeGreaterThanOrEqual(0);
+    expect(scoreRoutes([
+      { route: route('a', 1000), estimation: estimation(600, 1) },
+      { route: route('b', 1000), estimation: estimation(600, 1) },
+    ], p)[0].criteria.time).toBe(100);
   });
 });

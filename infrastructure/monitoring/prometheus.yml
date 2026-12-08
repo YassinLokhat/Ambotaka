@@ -1,8 +1,8 @@
-# Collecte des métriques RoadPulse. En production : METRICS_TOKEN obligatoire côté API (jeton Bearer).
+# Collecte des métriques Ambotaka. En production : METRICS_TOKEN obligatoire côté API (jeton Bearer).
 global:
   scrape_interval: 30s
 scrape_configs:
-  - job_name: roadpulse-api
+  - job_name: ambotaka-api
     metrics_path: /api/v1/metrics
     # authorization:
     #   type: Bearer

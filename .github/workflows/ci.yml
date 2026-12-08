@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.5
+        env:
+          POSTGRES_USER: ambotaka
+          POSTGRES_PASSWORD: ambotaka
+          POSTGRES_DB: ambotaka_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ambotaka -d ambotaka_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - working-directory: backend
+        run: npm ci
+      - working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ambotaka:ambotaka@127.0.0.1:5432/ambotaka_test
+        run: npm run migrate
+      - working-directory: backend
+        env:
+          DATABASE_URL: postgresql://ambotaka:ambotaka@127.0.0.1:5432/ambotaka_test
+        run: npm test -- --runInBand
+      - working-directory: backend
+        run: npm run build
+
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: mobile-android/package-lock.json
+      - working-directory: mobile-android
+        run: npm ci
+      - working-directory: mobile-android
+        run: npm run typecheck
+      - working-directory: mobile-android
+        run: npm test -- --runInBand
+
+  admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: admin-web/package-lock.json
+      - working-directory: admin-web
+        run: npm ci
+      - working-directory: admin-web
+        run: npm run typecheck
+      - working-directory: admin-web
+        run: npm run build

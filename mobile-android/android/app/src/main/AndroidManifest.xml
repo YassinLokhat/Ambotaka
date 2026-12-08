@@ -28,9 +28,9 @@
         <action android:name="android.intent.action.VIEW"/>
         <category android:name="android.intent.category.DEFAULT"/>
         <category android:name="android.intent.category.BROWSABLE"/>
-        <data android:scheme="roadpulse"/>
-        <data android:scheme="com.roadpulse.app"/>
-        <data android:scheme="exp+roadpulse"/>
+        <data android:scheme="ambotaka"/>
+        <data android:scheme="com.ambotaka.app"/>
+        <data android:scheme="exp+ambotaka"/>
       </intent-filter>
     </activity>
   </application>

@@ -355,8 +355,8 @@ d('Administration et supervision (PostgreSQL)', () => {
       expect(m.points.length).toBeGreaterThan(0);
 
       const prom = await api().get('/metrics').expect(200);
-      expect(prom.text).toContain('roadpulse_http_request_duration_seconds');
-      expect(prom.text).toContain('roadpulse_service_up');
+      expect(prom.text).toContain('ambotaka_http_request_duration_seconds');
+      expect(prom.text).toContain('ambotaka_service_up');
       process.env.METRICS_TOKEN = 'secret-prom';
       await api().get('/metrics').expect(401);
       await api().get('/metrics').set('Authorization', 'Bearer secret-prom').expect(200);
