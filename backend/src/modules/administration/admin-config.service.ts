@@ -19,7 +19,10 @@ export class AdminConfigService {
   constructor(private readonly db: DatabaseService, private readonly params: ParametersService, private readonly audit: AuditService) {}
 
   async list() {
-    const { rows } = await this.db.query('SELECT key, value, description, updated_at FROM system_parameters ORDER BY key');
+    const { rows } = await this.db.query(
+      `SELECT key, value, description, updated_at FROM system_parameters
+       WHERE key NOT IN ('simulation.enabled', 'simulation.allowProduction')
+       ORDER BY key`);
     return { parameters: rows.map((r) => ({ key: r.key, value: r.value, description: r.description, updatedAt: r.updated_at, isRatio: RATIO_KEYS.has(r.key) })) };
   }
 
@@ -28,6 +31,12 @@ export class AdminConfigService {
     const keys = changes.map((c) => c.key);
     const current = new Map((await this.db.query('SELECT key, value FROM system_parameters WHERE key = ANY($1)', [keys])).rows.map((r) => [r.key, r.value]));
     for (const c of changes) {
+      if (c.key === 'simulation.enabled' || c.key === 'simulation.allowProduction') {
+        throw new UnprocessableEntityException({
+          code: 'SIMULATION_CONTROL_MOVED',
+          message: 'Démarrez ou arrêtez la simulation depuis la page Trafic.',
+        });
+      }
       if (!current.has(c.key)) throw new UnprocessableEntityException({ code: 'UNKNOWN_PARAMETER', message: `Paramètre inconnu : ${c.key}` });
       if (c.key === 'reco.incidentsEnabled' && c.value > 0) {
         throw new UnprocessableEntityException({ code: 'MVP_INCIDENTS_DISABLED', message: 'RM-09 : les signalements ne peuvent pas influencer le calcul des itinéraires dans le MVP.' });

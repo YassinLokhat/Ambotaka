@@ -4,7 +4,15 @@ import { Badge, Button, fmt, Notice, Panel, PageHeader, Stat, State } from '@/co
 import { useAuth } from '@/lib/auth-context';
 import { api, ApiError, useApi } from '@/lib/client';
 
-interface Simulation { id: string; scenario: string; status: string; startedAt: string; lastTickAt: string | null; segmentsWritten: number }
+type SimulationScenario = 'REALISTE' | 'FLUIDE' | 'DENSE' | 'HEURE_POINTE';
+interface SimulationRun { id: string; scenario: SimulationScenario; status: string; startedAt: string; stoppedAt: string | null; lastTickAt: string | null; segmentsWritten: number }
+interface SimulationStatus {
+  enabled: boolean; environmentEnabled: boolean; production: boolean; productionAllowed: boolean;
+  running: boolean; run: SimulationRun | null;
+  data: { simulatedFreshSegments: number; realFreshSegments: number; lastSimulatedAt: string | null; lastRealAt: string | null };
+  params: { tickSeconds: number; validityMinutes: number; maxSegments: number; confidence: number; retentionHours: number };
+  warning: string;
+}
 interface Summary {
   freshSegmentsByState: Record<string, number>;
   simulatedSegmentsByState?: Record<string, number>;
@@ -13,7 +21,7 @@ interface Summary {
   lastSimulatedAt?: string | null;
   observationsLastHour: number;
   contributorsLastHour: number;
-  simulation?: Simulation | null;
+  simulation?: SimulationRun | null;
 }
 interface ProfilesStatus {
   enabled: boolean; windowDays: number; minSamples: number; minConfidence: number;
@@ -28,29 +36,104 @@ const totalOf = (m?: Record<string, number>) => Object.values(m ?? {}).reduce((a
 
 export default function Traffic() {
   const { can } = useAuth();
-  const { data, error, loading, forbidden } = useApi<Summary>('traffic/summary', 30_000);
+  const { data, error, loading, forbidden, reload: reloadSummary } = useApi<Summary>('traffic/summary', 30_000);
+  const canReadSimulation = can('admin.simulation.read');
+  const canControlSimulation = can('admin.simulation.write');
+  const simulation = useApi<SimulationStatus>(canReadSimulation || canControlSimulation ? 'simulation' : null, 15_000);
   const profiles = useApi<ProfilesStatus>('traffic/profiles', 60_000);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'danger'; text: string } | null>(null);
-  const [running, setRunning] = useState(false);
+  const [simulationBusy, setSimulationBusy] = useState(false);
+  const [profilesBusy, setProfilesBusy] = useState(false);
+  const [scenario, setScenario] = useState<SimulationScenario>('REALISTE');
   const realTotal = totalOf(data?.freshSegmentsByState);
   const simTotal = totalOf(data?.simulatedSegmentsByState);
-  const simRunning = data?.simulation?.status === 'RUNNING';
+  const simRunning = simulation.data?.running ?? data?.simulation?.status === 'RUNNING';
   const writable = can('admin.traffic.write');
 
+  async function changeSimulation(action: 'start' | 'stop') {
+    if (action === 'stop' && !window.confirm('Arrêter la simulation ? Les agrégats simulés actuels seront supprimés.')) return;
+    setMsg(null);
+    setSimulationBusy(true);
+    try {
+      await api<SimulationStatus>(`simulation/${action}`, {
+        method: 'POST',
+        ...(action === 'start' ? { body: { scenario } } : {}),
+      });
+      setMsg({ kind: 'ok', text: action === 'start' ? 'Simulation démarrée depuis la console.' : 'Simulation arrêtée depuis la console.' });
+      await Promise.all([simulation.reload(), reloadSummary()]);
+    } catch (e) {
+      setMsg({ kind: 'danger', text: (e as ApiError).message });
+      await simulation.reload();
+    } finally { setSimulationBusy(false); }
+  }
+
   async function recompute() {
-    setMsg(null); setRunning(true);
+    setMsg(null); setProfilesBusy(true);
     try {
       const r = await api<{ profilesWritten: number; windowDays: number }>('traffic/profiles/recompute', { method: 'POST' });
       setMsg({ kind: 'ok', text: `Recalcul terminé : ${r.profilesWritten} profil(s) écrit(s) sur ${r.windowDays} jours. Opération auditée.` });
       await profiles.reload();
     } catch (e) {
       setMsg({ kind: 'danger', text: (e as ApiError).message });
-    } finally { setRunning(false); }
+    } finally { setProfilesBusy(false); }
   }
 
   return (
     <>
       <PageHeader title="Trafic agrégé" subtitle="Vue d’ensemble uniquement : la console n’affiche jamais de position individuelle." />
+      {(canReadSimulation || canControlSimulation) && (
+        <div className="mb-6">
+          <State loading={simulation.loading} error={simulation.error} forbidden={simulation.forbidden}>
+            {simulation.data && (
+              <Panel
+                title="Simulation de trafic"
+                right={<Badge value={simRunning ? 'EN_COURS' : 'ARRETEE'} />}
+              >
+                <div className="space-y-4">
+                  <Notice kind={simulation.data.enabled ? 'muted' : 'danger'}>
+                    <strong>Données de démonstration — jamais des mesures réelles.</strong>{' '}
+                    {simulation.data.warning}
+                    {!simulation.data.enabled && ' Autorisez-la avec SIMULATION_ENABLED=true et SIMULATION_ALLOW_PRODUCTION=true dans le service API Render ; cela ne démarre pas le run.'}
+                  </Notice>
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                    <Stat label="État" value={simRunning ? 'En cours' : 'Arrêtée'} tone={simRunning ? 'ok' : undefined} />
+                    <Stat label="Scénario" value={simulation.data.run?.scenario ?? '—'} />
+                    <Stat label="Tronçons frais simulés" value={simulation.data.data.simulatedFreshSegments} />
+                    <Stat label="Dernier cycle" value={fmt(simulation.data.run?.lastTickAt)} />
+                  </div>
+                  <p className="text-xs text-muted">
+                    Cycle toutes les {simulation.data.params.tickSeconds} s · validité {simulation.data.params.validityMinutes} min · confiance affichée {Math.round(simulation.data.params.confidence * 100)} %.
+                  </p>
+                  {canControlSimulation && (
+                    <div className="flex flex-wrap items-end gap-3">
+                      {!simRunning && (
+                        <label className="grid gap-1 text-sm">
+                          Scénario
+                          <select
+                            className="min-h-10 rounded-lg border border-line bg-panel px-3 text-white"
+                            value={scenario}
+                            onChange={(event) => setScenario(event.target.value as SimulationScenario)}
+                            disabled={simulationBusy || !simulation.data.enabled}
+                          >
+                            <option value="REALISTE">Réaliste</option>
+                            <option value="FLUIDE">Fluide</option>
+                            <option value="DENSE">Dense</option>
+                            <option value="HEURE_POINTE">Heure de pointe</option>
+                          </select>
+                        </label>
+                      )}
+                      {simRunning
+                        ? <Button variant="danger" disabled={simulationBusy} onClick={() => changeSimulation('stop')}>{simulationBusy ? 'Arrêt…' : 'Arrêter la simulation'}</Button>
+                        : <Button variant="primary" disabled={simulationBusy || !simulation.data.enabled} onClick={() => changeSimulation('start')}>{simulationBusy ? 'Démarrage…' : 'Démarrer la simulation'}</Button>}
+                    </div>
+                  )}
+                  {simulation.error && <Notice kind="danger">{simulation.error.message}</Notice>}
+                </div>
+              </Panel>
+            )}
+          </State>
+        </div>
+      )}
       <State loading={loading} error={error} forbidden={forbidden}>
         {data && (
           <div className="space-y-6">
@@ -105,8 +188,8 @@ export default function Traffic() {
             <Panel
               title="Profils historiques — RM-25 à RM-31"
               right={writable && (
-                <Button variant="primary" disabled={running || !profiles.data.enabled} onClick={recompute}>
-                  {running ? 'Recalcul…' : 'Recalculer maintenant'}
+                <Button variant="primary" disabled={profilesBusy || !profiles.data.enabled} onClick={recompute}>
+                  {profilesBusy ? 'Recalcul…' : 'Recalculer maintenant'}
                 </Button>
               )}
             >

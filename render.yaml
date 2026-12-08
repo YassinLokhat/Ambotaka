@@ -33,6 +33,10 @@ services:
         sync: false
       - key: MAP_TRAFFIC_VALIDATED
         value: "false"
+      - key: SIMULATION_ENABLED
+        value: "true"
+      - key: SIMULATION_ALLOW_PRODUCTION
+        value: "true"
       - key: MAP_LANGUAGE
         value: fr-FR
       - key: TRUST_PROXY
@@ -52,7 +56,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: BACKEND_URL
-        sync: false
+        value: https://ambotaka-api.onrender.com/api/v1
 
   - type: keyvalue
     name: ambotaka-redis

@@ -22,7 +22,7 @@ export const PARAM_DEFAULTS = {
   'monitor.aggregationStaleMinutes': 10, 'monitor.deletionStuckHours': 1, 'monitor.metricsRetentionDays': 14,
   'traffic.fluidRatio': 0.7, 'traffic.slowRatio': 0.4, 'traffic.rawRetentionHours': 24, 'traffic.statsRetentionDays': 30,
   // Simulation de démonstration : désactivée par défaut, jamais présentée comme une mesure réelle.
-  'simulation.enabled': 0, 'simulation.allowProduction': 0, 'simulation.tickSeconds': 60,
+  'simulation.tickSeconds': 60,
   'simulation.validityMinutes': 15, 'simulation.maxSegments': 1200, 'simulation.confidence': 0.85,
   'simulation.retentionHours': 48,
   // Profils historiques (RM-25 à RM-31) : calculés uniquement à partir d'agrégats réels.

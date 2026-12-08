@@ -60,11 +60,10 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit() {
     try {
-      const p = await this.params.get();
       const { rows } = await this.db.query(
         `SELECT * FROM simulation_runs WHERE status='RUNNING' ORDER BY started_at DESC LIMIT 1`);
       if (!rows.length) return;
-      if (!this.environmentEnabled() || p['simulation.enabled'] !== 1 || !this.productionAllowed(p)) {
+      if (!this.environmentEnabled() || !this.productionAllowed()) {
         await this.db.query(
           `UPDATE simulation_runs SET status='INTERROMPU', stopped_at=now(),
              config = config || jsonb_build_object('stopReason','NON_REPRISE_AU_DEMARRAGE')
@@ -95,29 +94,23 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
     return this.config.get<string>('nodeEnv') === 'production';
   }
 
-  private productionAllowed(p: Awaited<ReturnType<ParametersService['get']>>): boolean {
+  private productionAllowed(): boolean {
     if (!this.production()) return true;
-    return this.config.get<boolean>('simulationAllowProduction') === true && p['simulation.allowProduction'] === 1;
+    return this.config.get<boolean>('simulationAllowProduction') === true;
   }
 
   private async assertAllowed(): Promise<Awaited<ReturnType<ParametersService['get']>>> {
     if (!this.environmentEnabled()) {
       throw new ForbiddenException({
         code: 'SIMULATION_DISABLED',
-        message: 'La simulation n’est pas activée sur ce serveur (SIMULATION_ENABLED).',
+        message: 'La simulation n’est pas autorisée sur ce serveur (SIMULATION_ENABLED).',
       });
     }
     const p = await this.params.get();
-    if (p['simulation.enabled'] !== 1) {
-      throw new ForbiddenException({
-        code: 'SIMULATION_DISABLED',
-        message: 'La simulation est désactivée dans les paramètres d’exploitation.',
-      });
-    }
-    if (!this.productionAllowed(p)) {
+    if (!this.productionAllowed()) {
       throw new ForbiddenException({
         code: 'SIMULATION_FORBIDDEN_IN_PRODUCTION',
-        message: 'La simulation est interdite en production sans double autorisation explicite.',
+        message: 'La simulation est interdite en production sans autorisation explicite du déploiement.',
       });
     }
     return p;
@@ -218,11 +211,10 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
              FROM traffic_statistics WHERE valid_until > now()
              ORDER BY segment_id, direction, window_start DESC) x`)).rows[0];
     return {
-      enabled: this.environmentEnabled() && p['simulation.enabled'] === 1 && this.productionAllowed(p),
+      enabled: this.environmentEnabled() && this.productionAllowed(),
       environmentEnabled: this.environmentEnabled(),
-      parameterEnabled: p['simulation.enabled'] === 1,
       production: this.production(),
-      productionAllowed: this.productionAllowed(p),
+      productionAllowed: this.productionAllowed(),
       running: this.active !== null && run?.status === 'RUNNING',
       run,
       data: {
@@ -351,11 +343,11 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
     active.ticking = true;
     try {
       const p = await this.params.get();
-      if (!this.environmentEnabled() || p['simulation.enabled'] !== 1) {
+      if (!this.environmentEnabled()) {
         await this.stopActive('DESACTIVEE', null, undefined, true);
         return;
       }
-      if (!this.productionAllowed(p)) {
+      if (!this.productionAllowed()) {
         await this.stopActive('PRODUCTION_INTERDITE', null, undefined, true);
         return;
       }

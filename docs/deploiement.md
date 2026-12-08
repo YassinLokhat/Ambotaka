@@ -7,7 +7,7 @@ Ce document liste **ce qui reste à faire hors du code**. Les éléments marqué
 - L’application Android utilise maintenant `com.ambotaka.app`. Android et Google Play la considèrent comme une application distincte : les installations existantes ne seront pas mises à jour par ce nouvel identifiant. Publiez-la comme une nouvelle application ou décidez explicitement d'une stratégie de migration avant la diffusion.
 - La base SQLite locale et les clés de stockage web portent aussi le nouvel identifiant ; l’historique local, le consentement et l’identifiant d’installation antérieurs ne sont pas repris automatiquement.
 - Les noms de services Render et de base déclarés dans le Blueprint ont changé. Vérifiez le plan de synchronisation Blueprint avant validation ; sauvegardez et restaurez les données si vous devez les transférer vers la nouvelle base.
-- Le domaine HTTPS est attribué par Render. Après création du nouveau service, vérifiez l’URL puis mettez à jour `BACKEND_URL` sur Render et `EXPO_PUBLIC_API_URL` dans les profils EAS si elle diffère de `https://ambotaka-api.onrender.com/api/v1`.
+- L’API actuellement vérifiée est `https://ambotaka-api.onrender.com/api/v1`. Le Blueprint configure cette URL dans `BACKEND_URL`. Si Render attribue un autre domaine, remplacez-la par l’URL réelle sur le service console et mettez aussi à jour `EXPO_PUBLIC_API_URL` dans les profils EAS.
 
 ## 1. TomTom (fournisseur retenu : famille **Orbis**)
 
@@ -34,7 +34,7 @@ Le Blueprint [`render.yaml`](../render.yaml) déclare l'API NestJS et la console
 5. Le build attendu exécute `npm ci --include=dev && npm run build && npm prune --omit=dev`. Au démarrage, `npm run migrate && npm run start` applique les migrations avant l'API. Cette commande est utilisée car Render Free ne propose pas `preDeployCommand`; les migrations sont versionnées et les migrations déjà appliquées sont ignorées au redémarrage. Les logs ne doivent pas montrer `load build definition from Dockerfile`. `/api/v1/health` renvoie 200 lorsque Postgres répond et, si `monitor.redisEnabled=1`, lorsque Redis répond aussi. Tant que Redis n'est pas utilisé, `monitor.redisEnabled` reste à 0 et `/health` indique `redis: disabled`. La migration active PostGIS, pris en charge par Render Postgres.
 6. Après les migrations au démarrage, l'API crée automatiquement le compte configuré en `SUPER_ADMIN` uniquement si aucun administrateur n'existe. Se connecter à la console avec ces identifiants, puis retirer `ADMIN_BOOTSTRAP_USERNAME` et `ADMIN_BOOTSTRAP_PASSWORD` de l'environnement Render et redéployer. L'amorçage ne modifie jamais un compte existant ; sans ces variables, la création manuelle reste disponible avec `node backend/scripts/create-admin.js`.
 7. Créer un compte `ADMIN` pour l'exploitation quotidienne et réserver `SUPER_ADMIN` à l'audit et à la gestion des rôles. `AUDITEUR` n'est pas créé par défaut : voir [`docs/roles-administration.md`](roles-administration.md).
-8. Après création de l’API, renseigner son URL publique réelle (terminée par `/api/v1`) dans `BACKEND_URL` du service `ambotaka-admin-web` et dans `EXPO_PUBLIC_API_URL` des profils EAS. `BACKEND_URL` est volontairement non synchronisée dans le Blueprint pour ne pas supposer le domaine attribué par Render.
+8. L’API est actuellement accessible à `https://ambotaka-api.onrender.com/api/v1`; le Blueprint configure cette adresse dans `BACKEND_URL` du service `ambotaka-admin-web`. Si le domaine change, mettez à jour `BACKEND_URL` et `EXPO_PUBLIC_API_URL` dans les profils EAS.
 
 **Diagnostic du déploiement précédent :** les premiers logs `load build definition from Dockerfile` et `node:20-alpine` venaient d'un Web Service Docker manuel. Les logs suivants en Node échouaient sur `nest: not found`, car `npm run build` était lancé sans `npm ci --include=dev`. Le `ECONNREFUSED localhost:5432` venait de l'absence de `DATABASE_URL`. En production, Nest et les scripts échouent maintenant avec un message explicite si une variable requise manque, au lieu d'utiliser localhost.
 
@@ -44,7 +44,7 @@ Le mode gratuit est uniquement destiné aux essais : ne stocke pas de données i
 - [ ] Variables : `DATABASE_URL`, `JWT_SECRET` (≥ 32 caractères : `openssl rand -base64 48`), `METRICS_TOKEN`, `MAP_*`, `CORS_ORIGINS`, `TRUST_PROXY` (nombre de proxys), `NODE_ENV=production`.
 - [ ] HTTPS devant l'API (reverse proxy) ; l'API ne parle qu'en HTTP en interne.
 - [x] Réseau OSM d'Antananarivo importé et vérifié en local : 67 956 tronçons, 100 % avec vitesse libre. Voir [`docs/lot0-routage.md`](lot0-routage.md).
-- [ ] Pour une démonstration : `SIMULATION_ENABLED=true` et `simulation.enabled=1`, puis démarrer un run depuis la console. Ne jamais activer la simulation en production sans double autorisation. Voir [`docs/simulation-demo.md`](simulation-demo.md).
+- [ ] Pour une démonstration en production, synchroniser les autorisations du Blueprint puis démarrer/arrêter le run depuis **Trafic agrégé** dans la console. Ces autorisations ne démarrent pas la simulation. Voir [`docs/simulation-demo.md`](simulation-demo.md).
 - [ ] Profils historiques : après quelques jours de trafic **réel**, vérifier que `GET /api/v1/admin/traffic/profiles` expose des profils exploitables (sinon le repli affiche la durée de référence). En démonstration pure, la table reste vide : les agrégats simulés sont exclus. Voir [`docs/profils-historiques.md`](profils-historiques.md).
 - [ ] Retours utilisateurs : vérifier la limite `feedback.retentionDays` (365 jours par défaut) et que la purge automatique tourne après quelques jours. Aucun journal technique, GPS ou identifiant d'installation n'est stocké avec le retour ; seules des empreintes de quota sont conservées 2 jours. Voir [`docs/retours-utilisateurs.md`](retours-utilisateurs.md).
 - [ ] Créer le premier administrateur avec `ADMIN_BOOTSTRAP_USERNAME` et `ADMIN_BOOTSTRAP_PASSWORD` au démarrage, ou utiliser `node backend/scripts/create-admin.js <identifiant> '<mot de passe ≥ 12 car.>'`.
@@ -57,11 +57,13 @@ Le service `ambotaka-admin-web` est inclus dans le Blueprint [`render.yaml`](../
 
 1. Connectez le dépôt GitHub `YassinLokhat/Ambotaka` dans Render, puis créez ou synchronisez le Blueprint à la racine (`render.yaml`) sur la branche `dev`.
 2. Vérifiez le plan de synchronisation avant de l'appliquer si l'API ou la base existent déjà : ne confirmez aucune suppression de service ou de base contenant des données à conserver.
-3. Après la création du service `ambotaka-api`, définissez `BACKEND_URL` dans `ambotaka-admin-web` sur l’URL HTTPS publique attribuée à l’API, terminée par `/api/v1`, puis redéployez la console.
+3. Vérifiez que `BACKEND_URL` dans `ambotaka-admin-web` vaut `https://ambotaka-api.onrender.com/api/v1` (ou l’URL réelle attribuée à l’API), puis redéployez la console après toute modification.
 4. Attendez la fin des deux déploiements, puis ouvrez l'URL publique Render de `ambotaka-admin-web`. Vérifiez que `/login` s'affiche et que la connexion fonctionne. Si l'API est inaccessible, contrôlez `BACKEND_URL` et les logs des deux services.
 5. Un domaine personnalisé peut être associé au service web dans Render. HTTPS est requis en production pour les cookies `Secure`.
 
 `BACKEND_URL` est utilisée uniquement par le serveur Next.js : ne la nommez pas `NEXT_PUBLIC_BACKEND_URL`. Les jetons restent dans les cookies `httpOnly` de la console. Les requêtes vers l'API passent par le relais serveur Next.js, donc aucun réglage CORS du navigateur n'est requis pour ce flux. Avec les plans gratuits, l'API et la console peuvent s'endormir après inactivité ; la première requête peut être lente.
+
+La simulation est autorisée par `SIMULATION_ENABLED=true` et `SIMULATION_ALLOW_PRODUCTION=true` dans le service API (définis par le Blueprint). Ces variables autorisent la fonctionnalité mais ne démarrent aucun run : un administrateur disposant de `admin.simulation.write` doit démarrer ou arrêter le scénario depuis **Trafic agrégé** dans la console. Ne pas activer ces variables si la simulation ne doit pas être disponible en production.
 
 - [ ] `BACKEND_URL` vers l'API ; la servir en **HTTPS** (cookies `Secure` en production) ; la restreindre par réseau/VPN si possible.
 - [ ] Changer tout mot de passe d'amorçage ; créer des comptes nominatifs ; limiter `SUPER_ADMIN`.

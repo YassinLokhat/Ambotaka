@@ -109,21 +109,20 @@ Exemple de démarrage :
 
 ## 5. Activation
 
-Double garde-fou :
+Lancer ou arrêter un run se fait depuis la page **Trafic agrégé** de la console, avec la
+permission `admin.simulation.write`. L’administrateur choisit le scénario puis démarre la
+simulation ; l’arrêt demande confirmation et purge les agrégats simulés du run.
 
-1. variable d’environnement `SIMULATION_ENABLED=true` ;
-2. paramètre d’exploitation `simulation.enabled=1` (modifiable via `PATCH /admin/configuration`).
-
-En production, il faut en plus `SIMULATION_ALLOW_PRODUCTION=true` **et**
-`simulation.allowProduction=1`. Cette double autorisation est volontairement dissuasive : la
-simulation est un outil de démonstration, pas un mode de production.
+Les variables `SIMULATION_ENABLED=true` et `SIMULATION_ALLOW_PRODUCTION=true` autorisent la
+fonctionnalité sur le service API en production. Elles ne démarrent pas de run. Le Blueprint les
+configure pour Render ; si l’autorisation n’est pas présente, le bouton de démarrage reste désactivé.
+Les anciens paramètres `simulation.enabled` et `simulation.allowProduction` ne pilotent plus le
+run et sont masqués dans la configuration générale.
 
 Paramètres disponibles :
 
 | Paramètre | Défaut | Rôle |
 |---|---:|---|
-| `simulation.enabled` | 0 | Interrupteur d’exploitation. |
-| `simulation.allowProduction` | 0 | Autorisation supplémentaire en production. |
 | `simulation.tickSeconds` | 60 | Intervalle entre deux ticks. |
 | `simulation.validityMinutes` | 15 | Fraîcheur des agrégats simulés. |
 | `simulation.maxSegments` | 1200 | Tronçons simulés par tick (stratifiés par classe). |
@@ -148,7 +147,7 @@ Sinon, il est marqué `INTERROMPU` au démarrage.
 ## 7. Passage aux données réelles
 
 1. `POST /api/v1/admin/simulation/stop` (purge les agrégats simulés).
-2. Mettre `simulation.enabled=0` et retirer `SIMULATION_ENABLED` du déploiement.
+2. Retirer les variables `SIMULATION_ENABLED` et `SIMULATION_ALLOW_PRODUCTION` du déploiement si la simulation ne doit plus être disponible.
 3. Les observations GPS réelles alimentent `gps_observations` puis `AggregationService` écrit dans
    `traffic_statistics` avec `simulated=false` et `source='CROWDSOURCED_GPS'`.
 4. L’API et l’application n’ont pas besoin d’être modifiées : `dataMode` passera à `REEL` dès que

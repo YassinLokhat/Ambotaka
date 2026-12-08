@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { BACKEND_URL, CSRF_HEADER, CSRF_VALUE, setTokenCookies } from '@/lib/backend';
+import { backendUrl, CSRF_HEADER, CSRF_VALUE, setTokenCookies } from '@/lib/backend';
 
 export async function POST(req: NextRequest) {
   if (req.headers.get(CSRF_HEADER) !== CSRF_VALUE) return NextResponse.json({ code: 'CSRF', message: 'Requête refusée.' }, { status: 403 });
   const body = await req.text();
-  const r = await fetch(`${BACKEND_URL}/admin/auth/login`, {
+  const r = await fetch(`${backendUrl()}/admin/auth/login`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': req.headers.get('user-agent') ?? '', 'x-forwarded-for': req.headers.get('x-forwarded-for') ?? '' },
     body, cache: 'no-store',
   }).catch(() => null);

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-
-const BACKEND_URL = process.env.BACKEND_URL ?? 'http://localhost:3000/api/v1';
+import { backendUrl } from '@/lib/backend';
 const ALLOWED_ROUTES: Record<string, string[]> = {
   'places/search': ['GET'],
   'routes/search': ['POST'],
@@ -28,7 +27,7 @@ async function forward(req: NextRequest, segments: string[]) {
     return NextResponse.json({ message: 'Route indisponible.' }, { status: 404 });
   }
 
-  const url = `${BACKEND_URL}/${path}${req.nextUrl.search}`;
+  const url = `${backendUrl()}/${path}${req.nextUrl.search}`;
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.text();
   const headers: Record<string, string> = {};
   const contentType = req.headers.get('content-type');

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ACCESS_COOKIE, BACKEND_URL, CSRF_HEADER, CSRF_VALUE, REFRESH_COOKIE, clearTokenCookies, refreshTokens, setTokenCookies } from './backend';
+import { ACCESS_COOKIE, backendUrl, CSRF_HEADER, CSRF_VALUE, REFRESH_COOKIE, clearTokenCookies, refreshTokens, setTokenCookies } from './backend';
 
 /**
  * Relais vers /admin/* de l'API. Le jeton d'accès vient du cookie httpOnly ; sur 401, un rafraîchissement
@@ -12,7 +12,7 @@ export async function proxyToAdmin(req: NextRequest, segments: string[]) {
   if (req.method !== 'GET' && req.headers.get(CSRF_HEADER) !== CSRF_VALUE) {
     return NextResponse.json({ code: 'CSRF', message: 'Requête refusée.' }, { status: 403 });
   }
-  const url = `${BACKEND_URL}/admin/${segments.join('/')}${req.nextUrl.search}`;
+  const url = `${backendUrl()}/admin/${segments.join('/')}${req.nextUrl.search}`;
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.text();
   const call = (token: string) => fetch(url, {
     method: req.method, body, cache: 'no-store',

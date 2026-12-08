@@ -39,7 +39,7 @@ export default (): AppConfig => {
     mapLanguage: process.env.MAP_LANGUAGE ?? 'fr-FR',
     // Ne passer à true qu'après validation terrain de la couverture trafic (spec §6.2).
     trafficCoverageValidated: process.env.MAP_TRAFFIC_VALIDATED === 'true',
-    // Simulation de démonstration : double garde-fou (variable d'environnement + paramètre admin).
+    // Autorisation de déploiement ; démarrer un run reste une action explicite dans la console admin.
     simulationEnabled: process.env.SIMULATION_ENABLED === 'true',
     simulationAllowProduction: process.env.SIMULATION_ALLOW_PRODUCTION === 'true',
     maxGpsAccuracyMeters: parseInt(process.env.MAX_GPS_ACCURACY_METERS ?? '100', 10),

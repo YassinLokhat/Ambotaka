@@ -1,4 +1,10 @@
-export const BACKEND_URL = process.env.BACKEND_URL ?? 'http://localhost:3000/api/v1';
+export function backendUrl(): string {
+  const configured = process.env.BACKEND_URL?.trim();
+  if (process.env.NODE_ENV === 'production' && !configured) {
+    throw new Error('BACKEND_URL doit être configurée en production.');
+  }
+  return configured || 'http://localhost:3000/api/v1';
+}
 export const ACCESS_COOKIE = 'rp_access';
 export const REFRESH_COOKIE = 'rp_refresh';
 export { CSRF_HEADER, CSRF_VALUE } from './backend-const';
@@ -19,7 +25,7 @@ export function clearTokenCookies(res: { cookies: { set: (name: string, value: s
 
 export async function refreshTokens(refreshToken: string): Promise<(Tokens & { admin: unknown }) | null> {
   try {
-    const r = await fetch(`${BACKEND_URL}/admin/auth/refresh`, {
+    const r = await fetch(`${backendUrl()}/admin/auth/refresh`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refreshToken }), cache: 'no-store',
     });
     return r.ok ? await r.json() : null;
