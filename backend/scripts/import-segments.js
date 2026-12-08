@@ -52,12 +52,12 @@ async function insertBatch(client, features, maxLen) {
        SELECT value AS f, ordinality AS feature_index
        FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY
      ), source AS (
-       SELECT f,
-              COALESCE(f->'properties'->>'@id', 'feature-' || feature_index) AS external_id,
-              f->'properties'->>'name' AS name,
-              NULLIF(f->'properties'->>'free_flow_kph', 'null')::double precision AS free_flow_kph,
-              COALESCE((f->'properties'->>'oneway')::boolean, false) AS oneway,
-              ST_SetSRID(ST_GeomFromGeoJSON((f->'geometry')::text), 4326) AS geom
+       SELECT features.feature_index, features.f,
+              COALESCE(features.f->'properties'->>'@id', 'feature-' || features.feature_index) AS external_id,
+              features.f->'properties'->>'name' AS name,
+              NULLIF(features.f->'properties'->>'free_flow_kph', 'null')::double precision AS free_flow_kph,
+              COALESCE((features.f->'properties'->>'oneway')::boolean, false) AS oneway,
+              ST_SetSRID(ST_GeomFromGeoJSON((features.f->'geometry')::text), 4326) AS geom
        FROM features
      ), lines AS (
        SELECT source.*, row_number() OVER (PARTITION BY external_id ORDER BY feature_index, dump.path) AS line_index,
