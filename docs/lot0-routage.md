@@ -130,3 +130,28 @@ dépôt. La clé ne doit jamais être écrite dans un fichier suivi par Git.
     DATABASE_URL=… node backend/scripts/import-segments.js /tmp/opencode/lot0/out/tana-roads-full.geojson 150
 
 Le détail chiffré est conservé dans `/tmp/opencode/lot0/out/lot0-results.json` lors de l’exécution.
+
+## 10. Préparer automatiquement le réseau pour Render
+
+Le workflow GitHub [`Build Antananarivo road network`](../.github/workflows/osm-road-network.yml)
+télécharge l’extrait Madagascar de Geofabrik, découpe la zone d’Antananarivo, filtre les voies
+routables et publie `tana-roads.geojsonseq.gz` dans la release stable `osm-road-network`.
+Il peut être lancé manuellement depuis **GitHub → Actions** et s’exécute aussi mensuellement.
+Les données restent attribuées à OpenStreetMap et sous licence ODbL.
+
+Avant le premier déploiement de l’API Render :
+
+1. Lancer le workflow et attendre sa réussite ; vérifier que la release `osm-road-network` contient
+   `tana-roads.geojsonseq.gz`.
+2. Synchroniser le Blueprint Render. `ROAD_NETWORK_URL` pointe vers cet asset et la commande de
+   démarrage exécute les migrations puis l’import conditionnel avant de démarrer l’API. Si Render
+   démarre avant la publication de la release, l’API reste disponible sans réseau et les logs le
+   signalent ; relancer ensuite le déploiement API pour effectuer l’import.
+3. Vérifier les logs Render : ils indiquent le nombre de voies lues et de tronçons créés. Si le réseau
+   est déjà présent, l’import est ignoré ; un verrou Postgres protège les démarrages simultanés.
+4. Dans la console, la page **Trafic agrégé** doit afficher un nombre de tronçons importés avant que
+   le bouton de démarrage de la simulation soit activé.
+
+Le workflow mensuel met à jour l’asset GitHub, mais ne remplace pas automatiquement un réseau déjà
+chargé dans la base : aucune donnée routière n’est supprimée ou remplacée au redémarrage. Pour
+actualiser un réseau de production, prévoir une migration contrôlée et une sauvegarde de la base.

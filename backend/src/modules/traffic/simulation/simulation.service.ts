@@ -162,7 +162,7 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
            config = config || jsonb_build_object('stopReason','AUCUN_SEGMENT') WHERE id=$1`, [run.id]);
       throw new ForbiddenException({
         code: 'SIMULATION_NO_SEGMENTS',
-        message: 'Aucun tronçon exploitable autour d’Antananarivo. Importez le réseau OSM avant de démarrer.',
+        message: 'Aucun tronçon routier exploitable autour d’Antananarivo. Vérifiez que ROAD_NETWORK_URL est configurée et que l’import du réseau OSM a réussi dans les logs Render, puis redéployez l’API.',
       });
     }
 
@@ -202,6 +202,13 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
     const { rows } = await this.db.query(
       `SELECT * FROM simulation_runs ORDER BY started_at DESC LIMIT 1`);
     const run = rows[0] ? this.runView(rows[0]) : null;
+    const network = (await this.db.query(
+      `SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE free_flow_kph > 0
+                AND ST_DWithin(geom::geography,
+                  ST_SetSRID(ST_MakePoint($1,$2),4326)::geography, $3))::int AS usable_near_centre
+       FROM road_segments`,
+      [ANTANANARIVO_CENTRE.lon, ANTANANARIVO_CENTRE.lat, CENTRE_RADIUS_METERS])).rows[0];
     const counts = (await this.db.query(
       `SELECT count(*) FILTER (WHERE simulated)::int AS simulated_fresh,
               count(*) FILTER (WHERE NOT simulated)::int AS real_fresh,
@@ -217,6 +224,10 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
       productionAllowed: this.productionAllowed(),
       running: this.active !== null && run?.status === 'RUNNING',
       run,
+      network: {
+        totalSegments: network?.total ?? 0,
+        usableSegments: network?.usable_near_centre ?? 0,
+      },
       data: {
         simulatedFreshSegments: counts?.simulated_fresh ?? 0,
         realFreshSegments: counts?.real_fresh ?? 0,

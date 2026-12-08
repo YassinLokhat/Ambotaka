@@ -9,6 +9,7 @@ interface SimulationRun { id: string; scenario: SimulationScenario; status: stri
 interface SimulationStatus {
   enabled: boolean; environmentEnabled: boolean; production: boolean; productionAllowed: boolean;
   running: boolean; run: SimulationRun | null;
+  network: { totalSegments: number; usableSegments: number };
   data: { simulatedFreshSegments: number; realFreshSegments: number; lastSimulatedAt: string | null; lastRealAt: string | null };
   params: { tickSeconds: number; validityMinutes: number; maxSegments: number; confidence: number; retentionHours: number };
   warning: string;
@@ -101,8 +102,15 @@ export default function Traffic() {
                     <Stat label="Tronçons frais simulés" value={simulation.data.data.simulatedFreshSegments} />
                     <Stat label="Dernier cycle" value={fmt(simulation.data.run?.lastTickAt)} />
                   </div>
+                  {simulation.data.network.usableSegments === 0 && (
+                    <Notice kind="danger">
+                      Aucun tronçon routier exploitable autour d’Antananarivo ({simulation.data.network.totalSegments} au total).
+                      L’import automatique s’exécute au démarrage de l’API ;
+                      vérifiez ROAD_NETWORK_URL et les logs Render, puis redéployez l’API.
+                    </Notice>
+                  )}
                   <p className="text-xs text-muted">
-                    Cycle toutes les {simulation.data.params.tickSeconds} s · validité {simulation.data.params.validityMinutes} min · confiance affichée {Math.round(simulation.data.params.confidence * 100)} %.
+                    {simulation.data.network.usableSegments} tronçon(s) exploitables dans la zone · cycle toutes les {simulation.data.params.tickSeconds} s · validité {simulation.data.params.validityMinutes} min · confiance affichée {Math.round(simulation.data.params.confidence * 100)} %.
                   </p>
                   {canControlSimulation && (
                     <div className="flex flex-wrap items-end gap-3">
@@ -124,7 +132,7 @@ export default function Traffic() {
                       )}
                       {simRunning
                         ? <Button variant="danger" disabled={simulationBusy} onClick={() => changeSimulation('stop')}>{simulationBusy ? 'Arrêt…' : 'Arrêter la simulation'}</Button>
-                        : <Button variant="primary" disabled={simulationBusy || !simulation.data.enabled} onClick={() => changeSimulation('start')}>{simulationBusy ? 'Démarrage…' : 'Démarrer la simulation'}</Button>}
+                        : <Button variant="primary" disabled={simulationBusy || !simulation.data.enabled || !simulation.data.network.usableSegments} onClick={() => changeSimulation('start')}>{simulationBusy ? 'Démarrage…' : 'Démarrer la simulation'}</Button>}
                     </div>
                   )}
                   {simulation.error && <Notice kind="danger">{simulation.error.message}</Notice>}

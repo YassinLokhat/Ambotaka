@@ -7,7 +7,7 @@ services:
     branch: dev
     rootDir: backend
     buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
-    startCommand: npm run migrate && npm run start
+    startCommand: npm run migrate && npm run import:road-network && npm run start
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV
@@ -37,6 +37,8 @@ services:
         value: "true"
       - key: SIMULATION_ALLOW_PRODUCTION
         value: "true"
+      - key: ROAD_NETWORK_URL
+        value: https://github.com/YassinLokhat/Ambotaka/releases/download/osm-road-network/tana-roads.geojsonseq.gz
       - key: MAP_LANGUAGE
         value: fr-FR
       - key: TRUST_PROXY

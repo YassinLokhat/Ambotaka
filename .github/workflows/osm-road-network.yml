@@ -1,0 +1,54 @@
+name: Build Antananarivo road network
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 1 * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: osm-road-network
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Osmium
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes osmium-tool
+
+      - name: Download Madagascar OSM extract
+        run: curl --fail --location --retry 5 --retry-all-errors --output madagascar.osm.pbf https://download.geofabrik.de/africa/madagascar-latest.osm.pbf
+
+      - name: Extract roads around Antananarivo
+        run: |
+          osmium extract --bbox 47.30,-19.10,47.80,-18.60 --strategy complete_ways \
+            --output tana.osm.pbf madagascar.osm.pbf
+          osmium tags-filter --output tana-roads.osm.pbf tana.osm.pbf \
+            w/highway=motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,service,road,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link
+          osmium export --output-format geojsonseq --attributes id \
+            --output tana-roads.geojsonseq tana-roads.osm.pbf
+          test -s tana-roads.geojsonseq
+          gzip --best tana-roads.geojsonseq
+
+      - name: Publish stable road-network asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=osm-road-network
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" tana-roads.geojsonseq.gz \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
+              --notes "OpenStreetMap data © OpenStreetMap contributors, licensed under ODbL. Extract clipped to the Antananarivo area and prepared for Ambotaka."
+          else
+            gh release create "$tag" tana-roads.geojsonseq.gz \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Antananarivo OSM road network" \
+              --notes "OpenStreetMap data © OpenStreetMap contributors, licensed under ODbL. Extract clipped to the Antananarivo area and prepared for Ambotaka." \
+              --latest=false
+          fi
