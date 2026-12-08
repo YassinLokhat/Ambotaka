@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import styles from './page.module.css';
 import type { MapIncident, MapPoint, MapTraffic } from '@/components/application-map';
+import { TRAFFIC_OVERLAY } from '@/components/traffic-overlay-config';
 
 const ApplicationMap = dynamic(() => import('@/components/application-map'), {
   ssr: false,
@@ -175,6 +176,36 @@ export default function ApplicationPage() {
     });
     return () => { cancelled = true; };
   }, [origin, installationId]);
+
+  useEffect(() => {
+    if (!installationId) return;
+    let cancelled = false;
+    let timer: number;
+    const refreshTraffic = async () => {
+      try {
+        const result = await apiRequest<{
+          status: 'OK' | 'DONNEES_INSUFFISANTES';
+          dataMode: 'REEL' | 'SIMULE' | 'MIXTE' | 'AUCUNE';
+          segments: MapTraffic[];
+        }>(`traffic?lat=${origin.lat}&lon=${origin.lon}&radiusMeters=3000`, installationId);
+        if (cancelled) return;
+        setTrafficSegments(result.segments);
+        setTrafficStatus(result.status);
+        setTrafficDataMode(result.dataMode ?? 'AUCUNE');
+        setApiOnline(true);
+      } catch {
+        if (cancelled) return;
+        const now = Date.now();
+        setTrafficSegments((current) => current.filter((segment) => Date.parse(segment.validUntil) > now));
+        setTrafficStatus('ERREUR');
+        setTrafficDataMode('AUCUNE');
+      } finally {
+        if (!cancelled) timer = window.setTimeout(refreshTraffic, TRAFFIC_OVERLAY.refreshIntervalMs);
+      }
+    };
+    timer = window.setTimeout(refreshTraffic, TRAFFIC_OVERLAY.refreshIntervalMs);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [origin.lat, origin.lon, installationId]);
 
   useEffect(() => {
     if (!installationId) return;
@@ -566,19 +597,24 @@ export default function ApplicationPage() {
                 onMapPick={chooseMapPoint}
                 onPressIncident={setSelectedIncidentId}
               />
-              <div className={styles.mapBadge}>
+              <div className={styles.mapBadge} role="status" aria-live="polite">
                 <span className={`${styles.liveDot} ${trafficStatus === 'OK' ? '' : trafficStatus === 'ERREUR' ? styles.liveDotError : styles.liveDotWarning}`} /> Antananarivo <span>·</span>
                 {trafficStatus === 'OK'
-                  ? trafficDataMode === 'SIMULE'
-                    ? `${trafficSegments.length} tronçons simulés`
-                    : trafficDataMode === 'MIXTE'
-                      ? `${trafficSegments.length} tronçons · trafic mixte`
-                      : `${trafficSegments.length} tronçons mesurés`
+                  ? `${trafficSegments.filter((segment) => Date.parse(segment.validUntil) > Date.now()).length} tronçons ${trafficDataMode === 'SIMULE' ? 'simulés' : trafficDataMode === 'MIXTE' ? '· trafic mixte' : 'mesurés'}`
                   : trafficStatus === 'DONNEES_INSUFFISANTES'
                     ? 'Données trafic insuffisantes'
                     : trafficStatus === 'ERREUR'
                       ? 'Trafic indisponible'
                       : 'Chargement du trafic'}
+              </div>
+              <div className={styles.trafficLegend} aria-label="Légende des vitesses mesurées">
+                <strong>Vitesse mesurée / vitesse libre</strong>
+                <span><i style={{ backgroundColor: TRAFFIC_OVERLAY.colors.blocked }} />Bloqué · ≤ {TRAFFIC_OVERLAY.blockedRatio * 100} %</span>
+                <span><i style={{ backgroundColor: TRAFFIC_OVERLAY.colors.verySlow }} />Très ralenti · ≤ {TRAFFIC_OVERLAY.verySlowRatio * 100} %</span>
+                <span><i style={{ backgroundColor: TRAFFIC_OVERLAY.colors.slow }} />Ralenti · ≤ {TRAFFIC_OVERLAY.slowRatio * 100} %</span>
+                <span><i style={{ backgroundColor: TRAFFIC_OVERLAY.colors.flowing }} />Fluide · &gt; {TRAFFIC_OVERLAY.slowRatio * 100} %</span>
+                {trafficStatus === 'DONNEES_INSUFFISANTES' && <small>Aucune mesure récente disponible sur cette zone.</small>}
+                {trafficStatus === 'ERREUR' && <small>Actualisation impossible ; les mesures expirées sont masquées.</small>}
               </div>
               {!destination && <div className={styles.mapTip}><MapPin size={15} /> Touchez la carte pour choisir une destination</div>}
               <button type="button" className={styles.mapLocate} onClick={locateMe} disabled={locating} aria-label="Centrer sur ma position" title="Centrer sur ma position">

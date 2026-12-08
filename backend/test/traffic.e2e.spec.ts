@@ -103,7 +103,10 @@ d('Trafic communautaire (PostgreSQL/PostGIS)', () => {
     const res = await api().get('/traffic').query({ lat: on.lat, lon: on.lon }).expect(200);
     expect(res.body.status).toBe('OK');
     const seg = res.body.segments[0];
-    expect(seg).toMatchObject({ state: 'CONGESTIONNE', source: 'CROWDSOURCED_GPS', direction: 1, sampleCount: 8, meanSpeedKph: 18 });
+    expect(seg).toMatchObject({
+      state: 'CONGESTIONNE', source: 'CROWDSOURCED_GPS', direction: 1,
+      sampleCount: 8, meanSpeedKph: 18, freeFlowKph: 50,
+    });
     expect(seg.confidence).toBeGreaterThan(0);
     expect(new Date(seg.validUntil).getTime()).toBeGreaterThan(Date.now());
     expect(JSON.stringify(res.body)).not.toMatch(/installation|contributor/i);

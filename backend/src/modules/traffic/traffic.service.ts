@@ -80,15 +80,17 @@ export class TrafficService implements OnModuleInit {
 
   /** TRF-001/002/012 : seulement des agrégats frais, avec source, fraîcheur et confiance. */
   async getTraffic(lat: number, lon: number, radius = 3000) {
+    const includeSimulated = process.env.NODE_ENV !== 'production';
     const { rows } = await this.db.query(
       `SELECT * FROM (
          SELECT DISTINCT ON (t.segment_id, t.direction)
-           t.segment_id, t.direction, s.name, ST_AsGeoJSON(s.geom)::json AS geometry,
+           t.segment_id, t.direction, s.name, s.free_flow_kph, ST_AsGeoJSON(s.geom)::json AS geometry,
            t.mean_speed_kph, t.sample_count, t.confidence, t.state, t.source, t.simulated, t.window_end, t.computed_at, t.valid_until
          FROM traffic_statistics t JOIN road_segments s ON s.id = t.segment_id
          WHERE t.valid_until > now()
+           AND ($4::boolean OR NOT t.simulated)
            AND ST_DWithin(s.geom::geography, ST_SetSRID(ST_MakePoint($2,$1),4326)::geography, $3)
-         ORDER BY t.segment_id, t.direction, t.simulated ASC, t.window_start DESC) x`, [lat, lon, radius]);
+         ORDER BY t.segment_id, t.direction, t.simulated ASC, t.window_start DESC) x`, [lat, lon, radius, includeSimulated]);
     const dataMode = !rows.length ? 'AUCUNE'
       : rows.every((r) => r.simulated) ? 'SIMULE'
       : rows.some((r) => r.simulated) ? 'MIXTE' : 'REEL';
@@ -97,7 +99,8 @@ export class TrafficService implements OnModuleInit {
       dataMode,
       segments: rows.map((r) => ({
         segmentId: r.segment_id, direction: r.direction, name: r.name, geometry: r.geometry,
-        state: r.state, meanSpeedKph: Math.round(r.mean_speed_kph), sampleCount: r.sample_count,
+        state: r.state, meanSpeedKph: Math.round(r.mean_speed_kph), freeFlowKph: r.free_flow_kph,
+        sampleCount: r.sample_count,
         confidence: r.confidence, source: r.source, simulated: r.simulated,
         observedAt: r.window_end, computedAt: r.computed_at, validUntil: r.valid_until,
       })),

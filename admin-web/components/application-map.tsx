@@ -1,7 +1,10 @@
 'use client';
 
-import { GeoJSONSource, Map as MapLibreMap, MapMouseEvent, NavigationControl, setWorkerUrl } from 'maplibre-gl';
+import {
+  GeoJSONSource, GeolocateControl, Map as MapLibreMap, MapMouseEvent, NavigationControl, setWorkerUrl,
+} from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
+import { getTrafficLevel, TRAFFIC_OVERLAY } from './traffic-overlay-config';
 
 export interface MapPoint {
   lat: number;
@@ -17,7 +20,12 @@ export interface MapTraffic {
   segmentId: string;
   state: 'FLUIDE' | 'RALENTI' | 'CONGESTIONNE' | 'INCONNU';
   simulated?: boolean;
-  geometry: { coordinates: [number, number][] };
+  meanSpeedKph: number;
+  freeFlowKph: number | null;
+  validUntil: string;
+  geometry:
+    | { type: 'LineString'; coordinates: [number, number][] }
+    | { type: 'MultiLineString'; coordinates: [number, number][][] };
 }
 
 interface Props {
@@ -36,12 +44,15 @@ type FeatureCollection = {
     type: 'Feature';
     id?: string;
     properties: Record<string, string | number | boolean | null>;
-    geometry: { type: 'Point' | 'LineString'; coordinates: number[] | number[][] };
+    geometry:
+      | { type: 'Point'; coordinates: [number, number] }
+      | { type: 'LineString'; coordinates: [number, number][] }
+      | { type: 'MultiLineString'; coordinates: [number, number][][] };
   }>;
 };
 
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
-const MAP_STYLE = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? 'https://tiles.openfreemap.org/styles/liberty';
+const MAP_STYLE = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? 'https://tiles.openfreemap.org/styles/positron';
 
 function geoJsonSource(map: MapLibreMap, id: string) {
   return map.getSource(id) as GeoJSONSource | undefined;
@@ -68,28 +79,58 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
     });
     mapRef.current = map;
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+    map.addControl(new GeolocateControl({
+      positionOptions: { enableHighAccuracy: true },
+      trackUserLocation: false,
+      showUserLocation: true,
+    }), 'top-right');
 
     map.once('load', () => {
-      map.addSource('ambotaka-traffic', { type: 'geojson', data: EMPTY as never });
+      map.addSource('traffic-overlay-source', { type: 'geojson', data: EMPTY as never });
       map.addSource('ambotaka-route', { type: 'geojson', data: EMPTY as never });
       map.addSource('ambotaka-incidents', { type: 'geojson', data: EMPTY as never });
       map.addSource('ambotaka-origin', { type: 'geojson', data: EMPTY as never });
       map.addSource('ambotaka-destination', { type: 'geojson', data: EMPTY as never });
 
       map.addLayer({
-        id: 'ambotaka-traffic-real', type: 'line', source: 'ambotaka-traffic',
-        filter: ['!=', ['get', 'simulated'], true],
+        id: 'traffic-casing', type: 'line', source: 'traffic-overlay-source',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': ['match', ['get', 'state'], 'FLUIDE', '#238a63', 'RALENTI', '#d89b23', 'CONGESTIONNE', '#d9574f', '#87938f'],
-          'line-width': 4, 'line-opacity': 0.8,
+          'line-color': 'rgba(24, 35, 31, 0.68)',
+          'line-width': 7,
+          'line-opacity': 0.9,
         },
       });
       map.addLayer({
-        id: 'ambotaka-traffic-simulated', type: 'line', source: 'ambotaka-traffic',
-        filter: ['==', ['get', 'simulated'], true],
+        id: 'traffic-overlay', type: 'line', source: 'traffic-overlay-source',
+        filter: ['!=', ['get', 'simulated'], true],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': ['match', ['get', 'state'], 'FLUIDE', '#238a63', 'RALENTI', '#d89b23', 'CONGESTIONNE', '#d9574f', '#87938f'],
-          'line-width': 4, 'line-opacity': 0.55, 'line-dasharray': [2, 2],
+          'line-color': [
+            'match', ['get', 'level'],
+            'BLOCKED', TRAFFIC_OVERLAY.colors.blocked,
+            'VERY_SLOW', TRAFFIC_OVERLAY.colors.verySlow,
+            'SLOW', TRAFFIC_OVERLAY.colors.slow,
+            'FLOWING', TRAFFIC_OVERLAY.colors.flowing,
+            TRAFFIC_OVERLAY.colors.unknown,
+          ],
+          'line-width': 4.5, 'line-opacity': 0.98,
+        },
+      });
+      map.addLayer({
+        id: 'traffic-overlay-simulated', type: 'line', source: 'traffic-overlay-source',
+        filter: ['==', ['get', 'simulated'], true],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': [
+            'match', ['get', 'level'],
+            'BLOCKED', TRAFFIC_OVERLAY.colors.blocked,
+            'VERY_SLOW', TRAFFIC_OVERLAY.colors.verySlow,
+            'SLOW', TRAFFIC_OVERLAY.colors.slow,
+            'FLOWING', TRAFFIC_OVERLAY.colors.flowing,
+            TRAFFIC_OVERLAY.colors.unknown,
+          ],
+          'line-width': 4.5, 'line-opacity': 0.55, 'line-dasharray': [2, 2],
         },
       });
       map.addLayer({
@@ -140,14 +181,20 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
     if (!map || !mapReady) return;
     const trafficData: FeatureCollection = {
       type: 'FeatureCollection',
-      features: traffic.map((segment) => ({
+      features: traffic.filter((segment) => Date.parse(segment.validUntil) > Date.now()).map((segment) => ({
         type: 'Feature',
         id: segment.segmentId,
-        properties: { state: segment.state, simulated: segment.simulated === true },
-        geometry: { type: 'LineString', coordinates: segment.geometry.coordinates },
+        properties: {
+          state: segment.state,
+          simulated: segment.simulated === true,
+          speedKph: segment.meanSpeedKph,
+          freeFlowKph: segment.freeFlowKph,
+          level: getTrafficLevel(segment.meanSpeedKph, segment.freeFlowKph),
+        },
+        geometry: segment.geometry,
       })),
     };
-    geoJsonSource(map, 'ambotaka-traffic')?.setData(trafficData as never);
+    geoJsonSource(map, 'traffic-overlay-source')?.setData(trafficData as never);
   }, [traffic, mapReady]);
 
   useEffect(() => {
