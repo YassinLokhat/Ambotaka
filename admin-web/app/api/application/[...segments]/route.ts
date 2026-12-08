@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendUrl } from '@/lib/backend';
+
+export const dynamic = 'force-dynamic';
+
 const ALLOWED_ROUTES: Record<string, string[]> = {
   'places/search': ['GET'],
   'routes/search': ['POST'],

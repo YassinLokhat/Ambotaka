@@ -30,6 +30,11 @@ npx expo run:android      # development build natif (MapLibre/Location : pas Exp
 Backend : renseigner `MAP_PROVIDER` (`mapbox` ou `tomtom`) et `MAP_API_KEY` dans `.env`.
 Endpoints : `GET /api/v1/places/search?q=…&lat=…&lon=…` et `POST /api/v1/routes/search`.
 
+L’application mobile comprend une carte MapLibre avec trafic et incidents issus du backend,
+la recherche de lieux et la comparaison d’itinéraires, le signalement d’incidents, un écran de
+navigation, les notifications liées aux incidents, le profil et les réglages. L’historique des
+trajets et certaines préférences restent stockés localement sur l’appareil.
+
 ## Lot 3 : navigation et restauration
 
 Logique pure et testée dans `mobile-android/src/feature/navigation/session/` (`npm test` dans `mobile-android`) :

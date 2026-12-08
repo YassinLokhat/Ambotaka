@@ -7,11 +7,12 @@ export function useRoutes() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hasSearched, setHasSearched] = useState(false);
 
   const search = useCallback(async (
     origin: { lat: number; lon: number }, destination: { lat: number; lon: number }, accuracy?: number | null,
   ) => {
-    setLoading(true); setError(null); setRoutes([]);
+    setLoading(true); setError(null); setRoutes([]); setHasSearched(true);
     try {
       const r = await api.searchRoutes(origin, destination, accuracy ?? undefined);
       setRoutes(r.routes);
@@ -23,6 +24,6 @@ export function useRoutes() {
     }
   }, []);
 
-  const reset = useCallback(() => { setRoutes([]); setSelectedId(null); setError(null); }, []);
-  return { routes, selectedId, setSelectedId, loading, error, search, reset };
+  const reset = useCallback(() => { setRoutes([]); setSelectedId(null); setError(null); setHasSearched(false); }, []);
+  return { routes, selectedId, setSelectedId, loading, error, hasSearched, search, reset };
 }

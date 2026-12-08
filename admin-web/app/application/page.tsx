@@ -27,7 +27,6 @@ type RouteOption = {
   recommended?: boolean;
   score?: number;
   congestionSegments?: number;
-  trafficDataMode?: string;
 };
 type Trip = { id: string; destination: string; startedAt: string; distanceMeters: number; durationSeconds: number };
 type IncidentType = 'ACCIDENT' | 'EMBOUTEILLAGE' | 'ROUTE_BLOQUEE' | 'TRAVAUX' | 'DANGER' | 'AUTRE';
@@ -42,6 +41,8 @@ type DeletionRequest = {
 };
 
 const DEFAULT_ORIGIN: MapPoint = { lat: -18.8792, lon: 47.5079 };
+const TRAFFIC_CENTRE: MapPoint = { lat: -18.9085, lon: 47.5215 };
+const TRAFFIC_RADIUS_METERS = 12_000;
 const POLICY_VERSION = '2026-11-v1';
 const DEMO_PLACES: Place[] = [
   { id: 'analakely', name: 'Analakely', address: 'Centre-ville, Antananarivo', lat: -18.9087, lon: 47.5256 },
@@ -107,7 +108,6 @@ export default function ApplicationPage() {
   const [consent, setConsent] = useState<boolean | null>(null);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequest[]>([]);
   const [trafficStatus, setTrafficStatus] = useState<'CHARGEMENT' | 'OK' | 'DONNEES_INSUFFISANTES' | 'ERREUR'>('CHARGEMENT');
-  const [trafficDataMode, setTrafficDataMode] = useState<'REEL' | 'SIMULE' | 'MIXTE' | 'AUCUNE'>('AUCUNE');
   const [apiOnline, setApiOnline] = useState(false);
   const [apiChecking, setApiChecking] = useState(true);
   const [searching, setSearching] = useState(false);
@@ -126,6 +126,8 @@ export default function ApplicationPage() {
   const selectedRoute = routes.find((route) => route.id === selectedRouteId) ?? null;
   const selectedIncident = incidents.find((incident) => incident.id === selectedIncidentId) ?? null;
   const routeCoordinates = selectedRoute?.geometry.coordinates ?? [];
+  const freshTrafficSegments = trafficSegments.filter((segment) => Date.parse(segment.validUntil) > Date.now());
+  const freshSimulatedSegments = freshTrafficSegments.filter((segment) => segment.simulated);
   const mapIncidents = incidents.map((incident) => ({
     id: incident.id, lat: incident.latitude, lon: incident.longitude, status: incident.status,
   }));
@@ -152,11 +154,12 @@ export default function ApplicationPage() {
     if (!installationId) return;
     let cancelled = false;
     const query = `lat=${origin.lat}&lon=${origin.lon}&radiusMeters=5000`;
+    const trafficQuery = `lat=${TRAFFIC_CENTRE.lat}&lon=${TRAFFIC_CENTRE.lon}&radiusMeters=${TRAFFIC_RADIUS_METERS}`;
     setApiChecking(true);
     setTrafficStatus('CHARGEMENT');
     void Promise.allSettled([
       apiRequest<{ incidents: Incident[] }>(`incidents?${query}`, installationId),
-      apiRequest<{ status: 'OK' | 'DONNEES_INSUFFISANTES'; dataMode: 'REEL' | 'SIMULE' | 'MIXTE' | 'AUCUNE'; segments: MapTraffic[] }>(`traffic?lat=${origin.lat}&lon=${origin.lon}&radiusMeters=3000`, installationId),
+      apiRequest<{ status: 'OK' | 'DONNEES_INSUFFISANTES'; dataMode: 'REEL' | 'SIMULE' | 'MIXTE' | 'AUCUNE'; segments: MapTraffic[] }>(`traffic?${trafficQuery}`, installationId),
     ]).then(([incidentResult, trafficResult]) => {
       if (cancelled) return;
       const incidentsOk = incidentResult.status === 'fulfilled';
@@ -165,11 +168,9 @@ export default function ApplicationPage() {
       if (trafficOk) {
         setTrafficSegments(trafficResult.value.segments);
         setTrafficStatus(trafficResult.value.status);
-        setTrafficDataMode(trafficResult.value.dataMode ?? 'AUCUNE');
       } else {
         setTrafficSegments([]);
         setTrafficStatus('ERREUR');
-        setTrafficDataMode('AUCUNE');
       }
       setApiOnline(incidentsOk || trafficOk);
       setApiChecking(false);
@@ -185,27 +186,24 @@ export default function ApplicationPage() {
       try {
         const result = await apiRequest<{
           status: 'OK' | 'DONNEES_INSUFFISANTES';
-          dataMode: 'REEL' | 'SIMULE' | 'MIXTE' | 'AUCUNE';
           segments: MapTraffic[];
-        }>(`traffic?lat=${origin.lat}&lon=${origin.lon}&radiusMeters=3000`, installationId);
+        }>(`traffic?lat=${TRAFFIC_CENTRE.lat}&lon=${TRAFFIC_CENTRE.lon}&radiusMeters=${TRAFFIC_RADIUS_METERS}`, installationId);
         if (cancelled) return;
         setTrafficSegments(result.segments);
         setTrafficStatus(result.status);
-        setTrafficDataMode(result.dataMode ?? 'AUCUNE');
         setApiOnline(true);
       } catch {
         if (cancelled) return;
         const now = Date.now();
         setTrafficSegments((current) => current.filter((segment) => Date.parse(segment.validUntil) > now));
         setTrafficStatus('ERREUR');
-        setTrafficDataMode('AUCUNE');
       } finally {
         if (!cancelled) timer = window.setTimeout(refreshTraffic, TRAFFIC_OVERLAY.refreshIntervalMs);
       }
     };
     timer = window.setTimeout(refreshTraffic, TRAFFIC_OVERLAY.refreshIntervalMs);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [origin.lat, origin.lon, installationId]);
+  }, [installationId]);
 
   useEffect(() => {
     if (!installationId) return;
@@ -600,15 +598,15 @@ export default function ApplicationPage() {
               <div className={styles.mapBadge} role="status" aria-live="polite">
                 <span className={`${styles.liveDot} ${trafficStatus === 'OK' ? '' : trafficStatus === 'ERREUR' ? styles.liveDotError : styles.liveDotWarning}`} /> Antananarivo <span>·</span>
                 {trafficStatus === 'OK'
-                  ? `${trafficSegments.filter((segment) => Date.parse(segment.validUntil) > Date.now()).length} tronçons ${trafficDataMode === 'SIMULE' ? 'simulés' : trafficDataMode === 'MIXTE' ? '· trafic mixte' : 'mesurés'}`
+                  ? `${freshTrafficSegments.length} tronçons`
                   : trafficStatus === 'DONNEES_INSUFFISANTES'
                     ? 'Données trafic insuffisantes'
                     : trafficStatus === 'ERREUR'
                       ? 'Trafic indisponible'
                       : 'Chargement du trafic'}
               </div>
-              <div className={styles.trafficLegend} aria-label="Légende des vitesses mesurées">
-                <strong>Vitesse mesurée / vitesse libre</strong>
+              <div className={styles.trafficLegend} aria-label="Légende des vitesses de circulation">
+                <strong>Vitesse de circulation / vitesse libre</strong>
                 <span><i style={{ backgroundColor: TRAFFIC_OVERLAY.colors.blocked }} />Bloqué · ≤ {TRAFFIC_OVERLAY.blockedRatio * 100} %</span>
                 <span><i style={{ backgroundColor: TRAFFIC_OVERLAY.colors.verySlow }} />Très ralenti · ≤ {TRAFFIC_OVERLAY.verySlowRatio * 100} %</span>
                 <span><i style={{ backgroundColor: TRAFFIC_OVERLAY.colors.slow }} />Ralenti · ≤ {TRAFFIC_OVERLAY.slowRatio * 100} %</span>

@@ -6,9 +6,11 @@ import { api } from '../src/core/api';
 import {
   canSendFeedback, FEEDBACK_CATEGORIES, feedbackErrorMessage, FeedbackCategory, MAX_FEEDBACK_DESCRIPTION,
 } from '../src/core/feedback';
-import { theme } from '../src/core/theme';
+import { radii, typography, spacing, useThemeStyles, useThemeTokens, type ThemeTokens } from '../src/core/theme';
 
 export default function Feedback() {
+  const theme = useThemeTokens();
+  const s = useThemeStyles(createStyles);
   const [category, setCategory] = useState<FeedbackCategory | null>(null);
   const [description, setDescription] = useState('');
   const [sending, setSending] = useState(false);
@@ -88,7 +90,7 @@ export default function Feedback() {
               disabled={!canSendFeedback(description) || sending}
               onPress={submit}
             >
-              {sending ? <ActivityIndicator color="#111" /> : <Text style={s.sendText}>Envoyer mon retour</Text>}
+              {sending ? <ActivityIndicator color={theme.onAccent} /> : <Text style={s.sendText}>Envoyer mon retour</Text>}
             </Pressable>
             <Text style={s.muted}>L’envoi nécessite une connexion Internet. En cas d’échec, votre texte reste affiché pour réessayer.</Text>
           </>
@@ -98,32 +100,32 @@ export default function Feedback() {
   );
 }
 
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: theme.bg, padding: 16 },
+const createStyles = (theme: ThemeTokens) => StyleSheet.create({
+  root: { flex: 1, backgroundColor: theme.bg, padding: spacing.lg },
   back: { color: theme.accent, fontWeight: '700' },
-  h1: { color: theme.text, fontSize: 28, fontWeight: '800' },
-  intro: { color: theme.text, fontSize: 14, lineHeight: 20 },
-  notice: { backgroundColor: theme.panel, borderColor: theme.border, borderWidth: 1, borderRadius: 14, padding: 14, gap: 8 },
-  noticeText: { color: theme.muted, fontSize: 12, lineHeight: 17 },
-  label: { color: theme.text, fontSize: 15, fontWeight: '700', marginTop: 4 },
-  optional: { color: theme.muted, fontSize: 12, fontWeight: '400' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { borderWidth: 1, borderColor: theme.border, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 12, backgroundColor: theme.panel },
-  chipActive: { borderColor: theme.accent, backgroundColor: '#2A2410' },
-  chipText: { color: theme.muted, fontSize: 13, fontWeight: '600' },
+  h1: { color: theme.text, fontSize: typography.sizes.display, fontWeight: '800' },
+  intro: { color: theme.text, fontSize: typography.sizes.body, lineHeight: typography.lineHeights.body },
+  notice: { backgroundColor: theme.panel, borderColor: theme.border, borderWidth: 1, borderRadius: radii.md, padding: spacing.regular, gap: spacing.sm },
+  noticeText: { color: theme.muted, fontSize: typography.sizes.small, lineHeight: typography.lineHeights.small },
+  label: { color: theme.text, fontSize: typography.sizes.bodyStrong, fontWeight: '700', marginTop: spacing.xs },
+  optional: { color: theme.muted, fontSize: typography.sizes.small, fontWeight: '400' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  chip: { borderWidth: 1, borderColor: theme.border, borderRadius: radii.xlSmall, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, backgroundColor: theme.panel },
+  chipActive: { borderColor: theme.accent, backgroundColor: theme.accentSurface },
+  chipText: { color: theme.muted, fontSize: typography.sizes.helper, fontWeight: '600' },
   chipTextActive: { color: theme.accent },
   input: {
-    minHeight: 140, backgroundColor: theme.panel, borderColor: theme.border, borderWidth: 1, borderRadius: 14,
-    padding: 14, color: theme.text, fontSize: 15, lineHeight: 21,
+    minHeight: 140, backgroundColor: theme.panel, borderColor: theme.border, borderWidth: 1, borderRadius: radii.md,
+    padding: spacing.regular, color: theme.text, fontSize: typography.sizes.bodyStrong, lineHeight: typography.lineHeights.subtitle,
   },
-  counter: { color: theme.muted, fontSize: 11, textAlign: 'right', marginTop: -6 },
-  error: { color: theme.danger, fontSize: 13, lineHeight: 18 },
-  send: { backgroundColor: theme.accent, borderRadius: 14, padding: 14, alignItems: 'center', marginTop: 4 },
+  counter: { color: theme.muted, fontSize: typography.sizes.caption, textAlign: 'right', marginTop: -6 },
+  error: { color: theme.danger, fontSize: typography.sizes.helper, lineHeight: typography.lineHeights.bodySmall },
+  send: { backgroundColor: theme.accent, borderRadius: radii.md, padding: spacing.regular, alignItems: 'center', marginTop: spacing.xs },
   sendDisabled: { opacity: 0.4 },
-  sendText: { color: '#111', fontWeight: '800', fontSize: 16 },
-  muted: { color: theme.muted, fontSize: 12, lineHeight: 17 },
-  success: { backgroundColor: theme.panel, borderColor: theme.accent, borderWidth: 1, borderRadius: 14, padding: 16, gap: 8 },
-  successTitle: { color: theme.text, fontSize: 18, fontWeight: '800' },
-  secondary: { borderWidth: 1, borderColor: theme.accent, borderRadius: 12, padding: 12, alignItems: 'center', marginTop: 4 },
+  sendText: { color: theme.onAccent, fontWeight: '800', fontSize: typography.sizes.subtitle },
+  muted: { color: theme.muted, fontSize: typography.sizes.small, lineHeight: typography.lineHeights.small },
+  success: { backgroundColor: theme.panel, borderColor: theme.accent, borderWidth: 1, borderRadius: radii.md, padding: spacing.lg, gap: spacing.sm },
+  successTitle: { color: theme.text, fontSize: typography.sizes.heading, fontWeight: '800' },
+  secondary: { borderWidth: 1, borderColor: theme.accent, borderRadius: radii.mdTight, padding: spacing.md, alignItems: 'center', marginTop: spacing.xs },
   secondaryText: { color: theme.accent, fontWeight: '700' },
 });

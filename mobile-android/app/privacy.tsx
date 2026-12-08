@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { theme } from '../src/core/theme';
+import { radii, typography, spacing, useThemeStyles, useThemeTokens, type ThemeTokens } from '../src/core/theme';
 import { LocalDeletion, listDeletions, retryNow } from '../src/feature/sync/deletionRepository';
 import { requestDeletion, syncNow } from '../src/feature/sync/syncService';
 import { DeletionKind, isBlocked } from '../src/feature/sync/syncRules';
@@ -17,7 +17,7 @@ const LABEL: Record<DeletionKind, string> = {
 };
 const fmt = (t: number) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 
-function statusText(d: LocalDeletion, now: number): { text: string; color: string } {
+function statusText(d: LocalDeletion, now: number, theme: ThemeTokens): { text: string; color: string } {
   if (d.status === 'CONFIRMEE') return { text: `Supprimé et confirmé par le serveur · ${fmt(d.confirmedAt!)}`, color: theme.accent };
   if (isBlocked(d, now)) return { text: 'Bloquée depuis plusieurs heures — réessayez', color: theme.danger };
   if (d.status === 'EN_ECHEC_TEMPORAIRE') return { text: `Nouvelle tentative automatique vers ${fmt(d.nextAttemptAt)}`, color: theme.muted };
@@ -25,6 +25,8 @@ function statusText(d: LocalDeletion, now: number): { text: string; color: strin
 }
 
 export default function Privacy() {
+  const theme = useThemeTokens();
+  const s = useThemeStyles(createStyles);
   const [consent, setConsent] = useState<LocalConsent | null>(null);
   const [requests, setRequests] = useState<LocalDeletion[]>([]);
   const load = useCallback(() => { getConsent().then(setConsent); listDeletions().then(setRequests); }, []);
@@ -72,7 +74,7 @@ export default function Privacy() {
 
         {requests.length > 0 && <Text style={s.h2}>Demandes de suppression</Text>}
         {requests.map((d) => {
-          const st = statusText(d, now);
+          const st = statusText(d, now, theme);
           return (
             <View key={d.id} style={s.req}>
               <Text style={s.label}>{d.types.map((t) => LABEL[t]).join(', ')}</Text>
@@ -91,17 +93,17 @@ export default function Privacy() {
   );
 }
 
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: theme.bg, padding: 16 },
+const createStyles = (theme: ThemeTokens) => StyleSheet.create({
+  root: { flex: 1, backgroundColor: theme.bg, padding: spacing.lg },
   back: { color: theme.accent, fontWeight: '700' },
-  h1: { color: theme.text, fontSize: 28, fontWeight: '800' },
-  h2: { color: theme.text, fontSize: 18, fontWeight: '800', marginTop: 8 },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: theme.panel, borderRadius: 14, borderWidth: 1, borderColor: theme.border, padding: 14 },
-  label: { color: theme.text, fontWeight: '700', fontSize: 15 },
-  muted: { color: theme.muted, fontSize: 13, marginTop: 2 },
-  pending: { color: theme.accent, fontSize: 12, marginTop: 6 },
-  action: { borderWidth: 1, borderColor: theme.danger, borderRadius: 14, padding: 14 },
+  h1: { color: theme.text, fontSize: typography.sizes.display, fontWeight: '800' },
+  h2: { color: theme.text, fontSize: typography.sizes.heading, fontWeight: '800', marginTop: spacing.sm },
+  card: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, backgroundColor: theme.panel, borderRadius: radii.md, borderWidth: 1, borderColor: theme.border, padding: spacing.regular },
+  label: { color: theme.text, fontWeight: '700', fontSize: typography.sizes.bodyStrong },
+  muted: { color: theme.muted, fontSize: typography.sizes.helper, marginTop: spacing.micro },
+  pending: { color: theme.accent, fontSize: typography.sizes.small, marginTop: spacing.tight },
+  action: { borderWidth: 1, borderColor: theme.danger, borderRadius: radii.md, padding: spacing.regular },
   actionText: { color: theme.danger, fontWeight: '700' },
-  req: { backgroundColor: theme.panel, borderRadius: 14, borderWidth: 1, borderColor: theme.border, padding: 14, gap: 2 },
-  retry: { color: theme.accent, fontWeight: '700', marginTop: 6 },
+  req: { backgroundColor: theme.panel, borderRadius: radii.md, borderWidth: 1, borderColor: theme.border, padding: spacing.regular, gap: spacing.micro },
+  retry: { color: theme.accent, fontWeight: '700', marginTop: spacing.tight },
 });

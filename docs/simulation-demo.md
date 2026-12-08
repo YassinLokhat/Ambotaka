@@ -12,7 +12,9 @@ dans la même table que les agrégats réels, mais avec une provenance explicite
 - `sample_count = 0` et `contributor_count = 0` : aucun conducteur réel n’est compté.
 
 La simulation est **désactivée par défaut**. Elle ne remplace jamais la collecte réelle et ne doit
-jamais être présentée comme une mesure terrain.
+jamais être présentée comme une mesure terrain. Quand un run est actif, ses tronçons sont visibles
+sur la carte publique et peuvent alimenter l'estimation des itinéraires ; ils sont identifiés comme
+simulés, tracés en pointillés et présentés comme des données de démonstration.
 
 ## 2. Modèle de trafic
 
@@ -56,13 +58,17 @@ Migration : `backend/migrations/007_simulation.sql`.
   `source='CROWDSOURCED_GPS'` ; l’upsert simulé ne met à jour que les lignes
   `simulated=true` de la même fenêtre.
 - L’API `GET /traffic` expose `dataMode` (`REEL`, `SIMULE`, `MIXTE`, `AUCUNE`) et le drapeau
-  `simulated` par segment. Elle préfère une ligne réelle à une ligne simulée de même segment et sens.
+  `simulated` par segment, y compris en production. Elle préfère une ligne réelle à une ligne
+  simulée de même segment et sens.
+- L’application web publique affiche les tronçons simulés en pointillés et l'indique dans le
+  compteur et la légende (« simulation, pas une mesure réelle »). Si mesures et simulation sont
+  présentes, le compteur distingue les deux types de tronçons.
+- L’application mobile trace aussi les tronçons simulés en pointillés et indique « Trafic simulé
+  pour la démonstration · aucune mesure réelle dans cette zone » (ou « Trafic mixte » avec le
+  décompte), avec un avertissement sur la carte de recommandation.
 - Les recommandations qui utilisent la simulation affichent « Ralentissements simulés pour la
   démonstration », renvoient `trafficDataMode='SIMULE'` et conservent `simulated=true` dans les
   raisons.
-- L’application mobile trace les tronçons simulés en pointillés, indique « Trafic simulé pour la
-  démonstration · aucune mesure réelle dans cette zone » (ou « Trafic mixte » avec le décompte), et
-  ajoute un avertissement sur la carte de recommandation.
 - L’arrêt ou la réinitialisation supprime les agrégats simulés : aucune donnée de démonstration ne
   reste affichée après l’arrêt.
 - La supervision technique (`MonitoringService`) et le résumé d’administration calculent les

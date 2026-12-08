@@ -103,7 +103,6 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
       });
       map.addLayer({
         id: 'traffic-overlay', type: 'line', source: 'traffic-overlay-source',
-        filter: ['!=', ['get', 'simulated'], true],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': [
@@ -115,22 +114,6 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
             TRAFFIC_OVERLAY.colors.unknown,
           ],
           'line-width': 4.5, 'line-opacity': 0.98,
-        },
-      });
-      map.addLayer({
-        id: 'traffic-overlay-simulated', type: 'line', source: 'traffic-overlay-source',
-        filter: ['==', ['get', 'simulated'], true],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': [
-            'match', ['get', 'level'],
-            'BLOCKED', TRAFFIC_OVERLAY.colors.blocked,
-            'VERY_SLOW', TRAFFIC_OVERLAY.colors.verySlow,
-            'SLOW', TRAFFIC_OVERLAY.colors.slow,
-            'FLOWING', TRAFFIC_OVERLAY.colors.flowing,
-            TRAFFIC_OVERLAY.colors.unknown,
-          ],
-          'line-width': 4.5, 'line-opacity': 0.55, 'line-dasharray': [2, 2],
         },
       });
       map.addLayer({
@@ -186,7 +169,6 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
         id: segment.segmentId,
         properties: {
           state: segment.state,
-          simulated: segment.simulated === true,
           speedKph: segment.meanSpeedKph,
           freeFlowKph: segment.freeFlowKph,
           level: getTrafficLevel(segment.meanSpeedKph, segment.freeFlowKph),

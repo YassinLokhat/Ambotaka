@@ -112,6 +112,33 @@ d('Trafic communautaire (PostgreSQL/PostGIS)', () => {
     expect(JSON.stringify(res.body)).not.toMatch(/installation|contributor/i);
   });
 
+  it('publie les agrégats simulés frais sur le flux public en les identifiant comme simulés', async () => {
+    const segment = (await db.query(
+      `SELECT id FROM road_segments WHERE external_id = 't-two'`,
+    )).rows[0];
+    await db.query(
+      `INSERT INTO traffic_statistics
+        (segment_id, direction, window_start, window_end, mean_speed_kph, median_speed_kph,
+         sample_count, contributor_count, confidence, state, source, simulated, valid_until)
+       VALUES ($1, 1, now() - interval '1 minute', now(), 12, 12, 0, 0, 0.85,
+         'CONGESTIONNE', 'SIMULATED', true, now() + interval '10 minutes')`,
+      [segment.id],
+    );
+
+    const response = await api().get('/traffic')
+      .query({ lat: -18.9085, lon: 47.5215, radiusMeters: 12000 })
+      .expect(200);
+
+    expect(response.body.dataMode).toBe('SIMULE');
+    expect(response.body.status).toBe('OK');
+    expect(response.body.segments).toHaveLength(1);
+    expect(response.body.segments[0]).toMatchObject({
+      simulated: true,
+      source: 'SIMULATED',
+      meanSpeedKph: 12,
+    });
+  });
+
   it('retrait du consentement : suppression des observations brutes, arrêt des contributions, idempotent (TRF-009)', async () => {
     await consent(ids[0], true).expect(200);
     await send(ids[0], [obs()]).expect(200);

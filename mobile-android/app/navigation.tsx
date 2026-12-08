@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { theme } from '../src/core/theme';
+import { radii, typography, spacing, useThemeStyles, useThemeTokens, type ThemeTokens } from '../src/core/theme';
 import { RoadMap } from '../src/feature/map/RoadMap';
 import { MapAttribution } from '../src/feature/map/MapAttribution';
 import { formatDistance, formatDuration } from '../src/feature/navigation/format';
@@ -18,6 +18,9 @@ import { invalidateConsentCache } from '../src/feature/traffic/observationCollec
 import { RecommendationCard } from '../src/feature/recommendations/RecommendationCard';
 import { useRecommendation } from '../src/feature/recommendations/useRecommendation';
 import { useNavigationSession } from '../src/feature/navigation/session/useNavigationSession';
+import { useTraffic } from '../src/feature/traffic/useTraffic';
+import { SegmentDetailsSheet } from '../src/feature/map/SegmentDetailsSheet';
+import { DEFAULT_CENTER } from '../src/core/config';
 
 const CAUSES: Record<InterruptionCause, string> = {
   GPS_INDISPONIBLE: 'Signal GPS indisponible ou imprécis',
@@ -29,11 +32,14 @@ const CAUSES: Record<InterruptionCause, string> = {
 const time = (t: number) => new Date(t).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 
 export default function NavigationScreen() {
+  const theme = useThemeTokens();
+  const s = useThemeStyles(createStyles);
   const { id } = useLocalSearchParams<{ id: string }>();
   const { session, guidance, user, finishNow, retry, applyRoute } = useNavigationSession(String(id));
   const reco = useRecommendation(session, user, guidance, applyRoute);
-  const center = user ?? (session?.lastKnownPosition ? { lat: session.lastKnownPosition.lat, lon: session.lastKnownPosition.lon } : null);
-  const { incidents, upsert } = useIncidents(center);
+  const center = user ?? (session?.lastKnownPosition ? { lat: session.lastKnownPosition.lat, lon: session.lastKnownPosition.lon } : DEFAULT_CENTER);
+  const { incidents, upsert, error: incidentError } = useIncidents(center);
+  const traffic = useTraffic(center);
   const [reportOpen, setReportOpen] = useState(false);
   const [askConsent, setAskConsent] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -42,6 +48,8 @@ export default function NavigationScreen() {
     setAskConsent(false); await setStatisticsConsent(granted); invalidateConsentCache();
   };
   const [openIncidentId, setOpenIncidentId] = useState<string | null>(null);
+  const [openSegmentId, setOpenSegmentId] = useState<string | null>(null);
+  const selectedSegment = traffic.segments.find((segment) => segment.segmentId === openSegmentId) ?? null;
   const openIncident = incidents.find((i) => i.id === openIncidentId) ?? null;
   if (!session) return <View style={s.root} />;
 
@@ -70,17 +78,20 @@ export default function NavigationScreen() {
         selectedId={route.id}
         follow={!interrupted && !ended ? user : null}
         onPressMap={() => undefined}
+        traffic={traffic.segments}
+        onPressTraffic={setOpenSegmentId}
         incidents={incidents} onPressIncident={setOpenIncidentId}
       />
       {!interrupted && !ended && (
         <Pressable style={s.fab} onPress={() => setReportOpen(true)}><Text style={s.fabText}>⚠ Signaler</Text></Pressable>
       )}
       {/* Signalement uniquement avec une position GPS fiable (user n'est renseigné que pour un fix valide). */}
-      <ReportModal visible={reportOpen} position={user} onClose={() => setReportOpen(false)} onDone={(i: Incident) => { upsert(i); setReportOpen(false); }}
-        onQueued={() => { setReportOpen(false); setToast('Pas de réseau : signalement mis en file, envoi au retour de la connexion.'); setTimeout(() => setToast(null), 5000); }} />
+      <ReportModal visible={reportOpen} position={user} onClose={() => setReportOpen(false)} onDone={(i: Incident) => { upsert(i); }}
+        onQueued={() => { setToast('Pas de réseau : signalement mis en file, envoi au retour de la connexion.'); setTimeout(() => setToast(null), 5000); }} />
       {toast && <View style={s.toast}><Text style={s.toastText}>{toast}</Text></View>}
       <ConsentPrompt visible={askConsent} onChoose={chooseConsent} />
       <IncidentModal incident={openIncident} onClose={() => setOpenIncidentId(null)} onUpdated={upsert} />
+      <SegmentDetailsSheet segment={selectedSegment} onClose={() => setOpenSegmentId(null)} />
 
       {!interrupted && !ended && (
         <SafeAreaView edges={['top']} style={s.top} pointerEvents="none">
@@ -90,6 +101,7 @@ export default function NavigationScreen() {
             </Text>
             {guidance?.distanceToNextStepMeters != null && <Text style={s.instrDist}>dans {formatDistance(guidance.distanceToNextStepMeters)}</Text>}
             {guidance && guidance.offRouteMeters > 60 && <Text style={s.warn}>Vous semblez hors de l’itinéraire</Text>}
+            {incidentError && <Text style={s.warn}>Les incidents n’ont pas pu être actualisés.</Text>}
           </View>
         </SafeAreaView>
       )}
@@ -136,26 +148,26 @@ export default function NavigationScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const createStyles = (theme: ThemeTokens) => StyleSheet.create({
   root: { flex: 1, backgroundColor: theme.bg },
-  top: { position: 'absolute', top: 0, left: 0, right: 0, padding: 12 },
-  instruction: { backgroundColor: theme.accent, borderRadius: 16, padding: 16 },
-  instrMain: { color: '#111', fontSize: 20, fontWeight: '800' },
-  instrDist: { color: '#111', fontSize: 15, marginTop: 4, fontWeight: '600' },
-  warn: { color: '#7A1010', marginTop: 6, fontWeight: '700' },
-  fab: { position: 'absolute', right: 14, top: 150, backgroundColor: theme.panel, borderColor: theme.danger, borderWidth: 1, borderRadius: 24, paddingVertical: 10, paddingHorizontal: 16 },
-  toast: { position: 'absolute', left: 16, right: 16, top: 210, backgroundColor: theme.accent, borderRadius: 12, padding: 12 },
-  toastText: { color: '#111', fontWeight: '700' },
+  top: { position: 'absolute', top: 0, left: 0, right: 0, padding: spacing.md },
+  instruction: { backgroundColor: theme.accent, borderRadius: radii.lgPlus, padding: spacing.lg },
+  instrMain: { color: theme.onAccent, fontSize: typography.sizes.titleSmall, fontWeight: '800' },
+  instrDist: { color: theme.onAccent, fontSize: typography.sizes.bodyStrong, marginTop: spacing.xs, fontWeight: '600' },
+  warn: { color: theme.danger, marginTop: spacing.tight, fontWeight: '700' },
+  fab: { position: 'absolute', right: 14, top: 150, backgroundColor: theme.panel, borderColor: theme.danger, borderWidth: 1, borderRadius: radii.xl, paddingVertical: spacing.narrow, paddingHorizontal: spacing.lg },
+  toast: { position: 'absolute', left: 16, right: 16, top: 210, backgroundColor: theme.accent, borderRadius: radii.mdTight, padding: spacing.md },
+  toastText: { color: theme.onAccent, fontWeight: '700' },
   fabText: { color: theme.danger, fontWeight: '800' },
-  sheet: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: theme.panel, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderTopWidth: 1, borderColor: theme.border, padding: 16, gap: 8 },
+  sheet: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: theme.panel, borderTopLeftRadius: 20, borderTopRightRadius: 20, borderTopWidth: 1, borderColor: theme.border, padding: spacing.lg, gap: spacing.sm },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  big: { color: theme.text, fontSize: 28, fontWeight: '800' },
-  title: { color: theme.text, fontSize: 20, fontWeight: '800' },
-  line: { color: theme.text, fontSize: 14 },
-  stale: { color: theme.danger, fontSize: 13, fontWeight: '600' },
-  muted: { color: theme.muted, fontSize: 13 },
-  btn: { backgroundColor: theme.accent, borderRadius: 14, padding: 14, alignItems: 'center', marginTop: 6 },
-  btnText: { color: '#111', fontWeight: '800' },
-  end: { backgroundColor: theme.bg, borderColor: theme.danger, borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 20 },
+  big: { color: theme.text, fontSize: typography.sizes.display, fontWeight: '800' },
+  title: { color: theme.text, fontSize: typography.sizes.titleSmall, fontWeight: '800' },
+  line: { color: theme.text, fontSize: typography.sizes.body },
+  stale: { color: theme.danger, fontSize: typography.sizes.helper, fontWeight: '600' },
+  muted: { color: theme.muted, fontSize: typography.sizes.helper },
+  btn: { backgroundColor: theme.accent, borderRadius: radii.md, padding: spacing.regular, alignItems: 'center', marginTop: spacing.tight },
+  btnText: { color: theme.onAccent, fontWeight: '800' },
+  end: { backgroundColor: theme.bg, borderColor: theme.danger, borderWidth: 1, borderRadius: radii.md, paddingVertical: spacing.md, paddingHorizontal: spacing.xl },
   endText: { color: theme.danger, fontWeight: '800' },
 });

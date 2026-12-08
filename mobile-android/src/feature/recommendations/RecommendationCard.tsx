@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Recommendation } from '../../core/api';
-import { theme } from '../../core/theme';
+import { radii, typography, spacing, useThemeStyles, useThemeTokens, type ThemeTokens } from '../../core/theme';
 
 export function RecommendationCard({ rec, error, onAccept, onIgnore }: {
   rec: Recommendation; error: string | null; onAccept: () => void; onIgnore: () => void;
 }) {
+  const theme = useThemeTokens();
+  const s = useThemeStyles(createStyles);
   const [left, setLeft] = useState(() => Math.max(0, Math.round((new Date(rec.expiresAt).getTime() - Date.now()) / 1000)));
   useEffect(() => {
     const t = setInterval(() => setLeft(Math.max(0, Math.round((new Date(rec.expiresAt).getTime() - Date.now()) / 1000))), 1000);
@@ -39,17 +41,17 @@ export function RecommendationCard({ rec, error, onAccept, onIgnore }: {
   );
 }
 
-const s = StyleSheet.create({
-  card: { backgroundColor: theme.bg, borderColor: theme.accent, borderWidth: 1, borderRadius: 14, padding: 12, gap: 6 },
-  title: { color: theme.accent, fontWeight: '800', fontSize: 16 },
-  text: { color: theme.text, fontSize: 14 },
-  meta: { color: theme.muted, fontSize: 12 },
-  demo: { color: theme.accent, fontSize: 12, fontWeight: '700' },
-  error: { color: theme.danger, fontSize: 13 },
-  row: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  btn: { flex: 1, borderRadius: 12, padding: 12, alignItems: 'center' },
+const createStyles = (theme: ThemeTokens) => StyleSheet.create({
+  card: { backgroundColor: theme.bg, borderColor: theme.accent, borderWidth: 1, borderRadius: radii.md, padding: spacing.md, gap: spacing.tight },
+  title: { color: theme.accent, fontWeight: '800', fontSize: typography.sizes.subtitle },
+  text: { color: theme.text, fontSize: typography.sizes.body },
+  meta: { color: theme.muted, fontSize: typography.sizes.small },
+  demo: { color: theme.accent, fontSize: typography.sizes.small, fontWeight: '700' },
+  error: { color: theme.danger, fontSize: typography.sizes.helper },
+  row: { flexDirection: 'row', gap: spacing.narrow, marginTop: spacing.xs },
+  btn: { flex: 1, borderRadius: radii.mdTight, padding: spacing.md, alignItems: 'center' },
   yes: { backgroundColor: theme.accent },
-  yesText: { color: '#111', fontWeight: '800' },
+  yesText: { color: theme.onAccent, fontWeight: '800' },
   no: { borderWidth: 1, borderColor: theme.border },
   noText: { color: theme.text, fontWeight: '700' },
 });

@@ -1,4 +1,5 @@
 import { API_URL } from '../../../core/config';
+import { fetchWithTimeout } from '../../../core/fetchWithTimeout';
 import { RouteOption } from '../../../core/api';
 import {
   acknowledgeExpired, deleteSession, loadActiveSession, purgeFinishedSessions, purgeSummaries, saveSession, saveSummary,
@@ -54,7 +55,7 @@ export { acknowledgeExpired, deleteSession };
 /** Connectivité réelle : ping de l'API (évite une dépendance NetInfo). */
 export async function checkOnline(): Promise<boolean> {
   try {
-    const res = await fetch(`${API_URL}/health`, { signal: AbortSignal.timeout(4000) });
+    const res = await fetchWithTimeout(`${API_URL}/health`, {}, 4000);
     return res.status === 200 || res.status === 503; // le serveur répond => le réseau fonctionne
   } catch {
     return false;

@@ -5,6 +5,7 @@ export function usePlaceSearch(query: string, near?: { lat: number; lon: number 
   const [results, setResults] = useState<Place[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (query.trim().length < 2) { setResults([]); setError(null); return; }
@@ -22,7 +23,7 @@ export function usePlaceSearch(query: string, near?: { lat: number; lon: number 
     }, 350);
     return () => { cancelled = true; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [attempt, near?.lat, near?.lon, query]);
 
-  return { results, loading, error, clear: () => setResults([]) };
+  return { results, loading, error, clear: () => setResults([]), retry: () => setAttempt((value) => value + 1) };
 }

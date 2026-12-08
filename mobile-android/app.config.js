@@ -7,7 +7,7 @@ const base = {
   "scheme": "ambotaka",
   "version": "0.1.0",
   "orientation": "portrait",
-  "userInterfaceStyle": "dark",
+  "userInterfaceStyle": "light",
   "android": {
     "package": "com.ambotaka.app",
     "permissions": [

@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server';
 import { proxyToAdmin } from '@/lib/proxy';
 
+export const dynamic = 'force-dynamic';
+
 type Ctx = { params: { path: string[] } };
 export const GET = (req: NextRequest, { params }: Ctx) => proxyToAdmin(req, params.path);
 export const POST = (req: NextRequest, { params }: Ctx) => proxyToAdmin(req, params.path);

@@ -18,6 +18,12 @@ export class SimulationController {
     return this.simulation.status();
   }
 
+  @Get('segments')
+  @RequirePermissions('admin.simulation.read')
+  segments() {
+    return this.simulation.previewSegments();
+  }
+
   @Post('start')
   @HttpCode(200)
   @RequirePermissions('admin.simulation.write')

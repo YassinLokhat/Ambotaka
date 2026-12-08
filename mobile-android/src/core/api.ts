@@ -1,5 +1,6 @@
 import { API_URL } from './config';
 import type { FeedbackCategory } from './feedback';
+import { fetchWithTimeout } from './fetchWithTimeout';
 import { getInstallationId } from './installation';
 
 const API_REQUEST_TIMEOUT_MS = 90_000;
@@ -11,11 +12,10 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, {
+    res = await fetchWithTimeout(`${API_URL}${path}`, {
       ...init,
       headers: { 'Content-Type': 'application/json', 'X-Installation-Id': await getInstallationId(), ...(init?.headers ?? {}) },
-      signal: AbortSignal.timeout(API_REQUEST_TIMEOUT_MS),
-    });
+    }, API_REQUEST_TIMEOUT_MS);
   } catch {
     throw new ApiError('NETWORK_ERROR', 'Impossible de joindre le serveur. Vérifiez votre connexion.', 0);
   }
@@ -60,7 +60,7 @@ export type TrafficDataMode = 'REEL' | 'SIMULE' | 'MIXTE' | 'AUCUNE';
 export interface TrafficSegment {
   segmentId: string; direction: number; name: string | null;
   geometry: { type: 'LineString'; coordinates: [number, number][] };
-  state: 'FLUIDE' | 'RALENTI' | 'CONGESTIONNE' | 'INCONNU'; meanSpeedKph: number; sampleCount: number;
+  state: 'FLUIDE' | 'RALENTI' | 'CONGESTIONNE' | 'INCONNU'; meanSpeedKph: number; freeFlowKph?: number | null; sampleCount: number;
   confidence: number; source: string; simulated?: boolean; observedAt: string; computedAt: string; validUntil: string;
 }
 export interface ObservationPayload {

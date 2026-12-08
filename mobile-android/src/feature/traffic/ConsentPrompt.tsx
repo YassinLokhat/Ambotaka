@@ -1,9 +1,11 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { theme } from '../../core/theme';
+import { radii, typography, spacing, useThemeStyles, useThemeTokens, type ThemeTokens } from '../../core/theme';
 
 /** Demande du consentement statistique, distincte de la permission GPS système (PRI-001). Refuser ne bloque rien. */
 export function ConsentPrompt({ visible, onChoose }: { visible: boolean; onChoose: (granted: boolean) => void }) {
+  const theme = useThemeTokens();
+  const s = useThemeStyles(createStyles);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={() => onChoose(false)}>
       <View style={s.backdrop}>
@@ -23,12 +25,12 @@ export function ConsentPrompt({ visible, onChoose }: { visible: boolean; onChoos
   );
 }
 
-const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 22 },
-  card: { backgroundColor: theme.panel, borderRadius: 20, padding: 18, gap: 10, borderWidth: 1, borderColor: theme.border },
-  title: { color: theme.text, fontSize: 20, fontWeight: '800' },
-  text: { color: theme.muted, fontSize: 14, lineHeight: 20 },
-  yes: { backgroundColor: theme.accent, borderRadius: 14, padding: 14, alignItems: 'center', marginTop: 4 },
-  yesText: { color: '#111', fontWeight: '800' },
-  no: { color: theme.text, textAlign: 'center', fontWeight: '700', paddingVertical: 6 },
+const createStyles = (theme: ThemeTokens) => StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: spacing.xlPlus },
+  card: { backgroundColor: theme.panel, borderRadius: radii.xlSmall, padding: spacing.comfortable, gap: spacing.narrow, borderWidth: 1, borderColor: theme.border },
+  title: { color: theme.text, fontSize: typography.sizes.titleSmall, fontWeight: '800' },
+  text: { color: theme.muted, fontSize: typography.sizes.body, lineHeight: typography.lineHeights.body },
+  yes: { backgroundColor: theme.accent, borderRadius: radii.md, padding: spacing.regular, alignItems: 'center', marginTop: spacing.xs },
+  yesText: { color: theme.onAccent, fontWeight: '800' },
+  no: { color: theme.text, textAlign: 'center', fontWeight: '700', paddingVertical: spacing.tight },
 });

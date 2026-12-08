@@ -8,7 +8,7 @@ export type PositionState =
   | { status: 'ready'; lat: number; lon: number; accuracy: number | null };
 
 /** NAV-002 / NAV-003 : permission au moment du besoin, position + précision exposées. */
-export function useCurrentPosition() {
+export function useCurrentPosition(enabled = true) {
   const [state, setState] = useState<PositionState>({ status: 'loading' });
 
   const refresh = useCallback(async () => {
@@ -23,6 +23,6 @@ export function useCurrentPosition() {
     }
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { if (enabled) refresh(); }, [enabled, refresh]);
   return { position: state, refresh };
 }

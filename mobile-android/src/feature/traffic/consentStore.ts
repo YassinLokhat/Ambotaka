@@ -25,8 +25,8 @@ export async function syncConsent(): Promise<void> {
 }
 
 /** PRI-001..004 : décision locale immédiate ; le retrait vide aussi la file locale d'observations. */
-export async function setStatisticsConsent(granted: boolean): Promise<void> {
+export async function setStatisticsConsent(granted: boolean, syncToServer = true): Promise<void> {
   await put({ granted, policyVersion: POLICY_VERSION, decidedAt: Date.now(), serverSynced: false });
   if (!granted) await (await getDb()).runAsync('DELETE FROM observation_queue');
-  await syncConsent();
+  if (syncToServer) await syncConsent();
 }

@@ -1,8 +1,10 @@
 'use client';
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { Badge, Button, fmt, Notice, Panel, PageHeader, Stat, State } from '@/components/ui';
 import { useAuth } from '@/lib/auth-context';
 import { api, ApiError, useApi } from '@/lib/client';
+import type { MapPoint, MapTraffic } from '@/components/application-map';
 
 type SimulationScenario = 'REALISTE' | 'FLUIDE' | 'DENSE' | 'HEURE_POINTE';
 interface SimulationRun { id: string; scenario: SimulationScenario; status: string; startedAt: string; stoppedAt: string | null; lastTickAt: string | null; segmentsWritten: number }
@@ -34,6 +36,11 @@ interface ProfilesStatus {
 const STATES = ['FLUIDE', 'RALENTI', 'CONGESTIONNE', 'INCONNU'];
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 const totalOf = (m?: Record<string, number>) => Object.values(m ?? {}).reduce((a, b) => a + b, 0);
+const MAP_CENTRE: MapPoint = { lat: -18.9085, lon: 47.5215 };
+const ApplicationMap = dynamic(() => import('@/components/application-map'), {
+  ssr: false,
+  loading: () => <div className="grid h-full min-h-[360px] place-items-center text-sm text-muted">Chargement de la carte…</div>,
+});
 
 export default function Traffic() {
   const { can } = useAuth();
@@ -41,6 +48,10 @@ export default function Traffic() {
   const canReadSimulation = can('admin.simulation.read');
   const canControlSimulation = can('admin.simulation.write');
   const simulation = useApi<SimulationStatus>(canReadSimulation || canControlSimulation ? 'simulation' : null, 15_000);
+  const simulationMap = useApi<{ segments: MapTraffic[] }>(
+    canReadSimulation ? 'simulation/segments' : null,
+    15_000,
+  );
   const profiles = useApi<ProfilesStatus>('traffic/profiles', 60_000);
   const [msg, setMsg] = useState<{ kind: 'ok' | 'danger'; text: string } | null>(null);
   const [simulationBusy, setSimulationBusy] = useState(false);
@@ -61,7 +72,7 @@ export default function Traffic() {
         ...(action === 'start' ? { body: { scenario } } : {}),
       });
       setMsg({ kind: 'ok', text: action === 'start' ? 'Simulation démarrée depuis la console.' : 'Simulation arrêtée depuis la console.' });
-      await Promise.all([simulation.reload(), reloadSummary()]);
+      await Promise.all([simulation.reload(), simulationMap.reload(), reloadSummary()]);
     } catch (e) {
       setMsg({ kind: 'danger', text: (e as ApiError).message });
       await simulation.reload();
@@ -112,6 +123,33 @@ export default function Traffic() {
                   <p className="text-xs text-muted">
                     {simulation.data.network.usableSegments} tronçon(s) exploitables dans la zone · cycle toutes les {simulation.data.params.tickSeconds} s · validité {simulation.data.params.validityMinutes} min · confiance affichée {Math.round(simulation.data.params.confidence * 100)} %.
                   </p>
+                  {simRunning && canReadSimulation && (
+                    <section aria-label="Aperçu cartographique de la simulation">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold">Aperçu cartographique · simulation uniquement</h3>
+                        <span className="text-xs text-muted" role="status" aria-live="polite">
+                          {simulationMap.loading && !simulationMap.data
+                            ? 'Chargement des tronçons…'
+                            : `${simulationMap.data?.segments.length ?? 0} tronçons simulés · actualisation toutes les 15 s`}
+                        </span>
+                      </div>
+                      {simulationMap.error && <Notice kind="danger">{simulationMap.error.message}</Notice>}
+                      <div className="traffic-admin-map relative h-[min(60vh,560px)] min-h-[360px] overflow-hidden rounded-xl border border-line">
+                        <ApplicationMap
+                          origin={MAP_CENTRE}
+                          destination={null}
+                          routeCoordinates={[]}
+                          incidents={[]}
+                          traffic={simulationMap.data?.segments ?? []}
+                          onMapPick={() => undefined}
+                          onPressIncident={() => undefined}
+                        />
+                        <div className="pointer-events-none absolute left-3 top-3 z-10 rounded-lg border border-line bg-panel/95 px-3 py-2 text-xs font-semibold shadow-lg">
+                          SIMULATION — données fictives
+                        </div>
+                      </div>
+                    </section>
+                  )}
                   {canControlSimulation && (
                     <div className="flex flex-wrap items-end gap-3">
                       {!simRunning && (

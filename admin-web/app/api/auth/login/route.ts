@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { backendUrl, CSRF_HEADER, CSRF_VALUE, setTokenCookies } from '@/lib/backend';
 
+export const dynamic = 'force-dynamic';
+
 export async function POST(req: NextRequest) {
   if (req.headers.get(CSRF_HEADER) !== CSRF_VALUE) return NextResponse.json({ code: 'CSRF', message: 'Requête refusée.' }, { status: 403 });
   const body = await req.text();
