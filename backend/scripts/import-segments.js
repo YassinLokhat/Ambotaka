@@ -13,7 +13,7 @@ const FREE_FLOW = {
   motorway_link: 45, trunk_link: 40, primary_link: 35, secondary_link: 35, tertiary_link: 30,
   road: 20,
 };
-const BATCH_SIZE = 100;
+const BATCH_SIZE = 25;
 const IMPORT_LOCK = 7_310_081;
 
 async function openSource(source) {
@@ -95,6 +95,7 @@ async function importStream(client, source, maxLen) {
         .map((feature, index) => prepareFeature(feature, offset + index))
         .filter(Boolean);
       segmentsInserted += await insertBatch(client, batch, maxLen);
+      console.log(`${Math.min(offset + BATCH_SIZE, features.length)} voies lues, ${segmentsInserted} tronçons créés…`);
     }
     if (!features.length || !segmentsInserted) {
       throw new Error('Le fichier OSM ne contient aucun tronçon routier importable.');
@@ -116,9 +117,7 @@ async function importStream(client, source, maxLen) {
     if (batch.length === BATCH_SIZE) {
       segmentsInserted += await insertBatch(client, batch, maxLen);
       batch = [];
-      if (featuresRead % 1000 === 0) {
-        console.log(`${featuresRead} voies lues, ${segmentsInserted} tronçons créés…`);
-      }
+      console.log(`${featuresRead} voies lues, ${segmentsInserted} tronçons créés…`);
     }
   }
   segmentsInserted += await insertBatch(client, batch, maxLen);
