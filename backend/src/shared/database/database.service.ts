@@ -7,7 +7,11 @@ export class DatabaseService implements OnModuleDestroy {
   readonly pool: Pool;
 
   constructor(config: ConfigService) {
-    this.pool = new Pool({ connectionString: config.get<string>('databaseUrl'), max: 10 });
+    this.pool = new Pool({
+      connectionString: config.get<string>('databaseUrl'),
+      options: '-c search_path=public,extensions',
+      max: 10,
+    });
   }
 
   query<T extends QueryResultRow = any>(text: string, params?: unknown[]) {

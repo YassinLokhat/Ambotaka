@@ -135,6 +135,7 @@ async function importStream(client, source, maxLen) {
   const client = new Client({
     connectionString: process.env.DATABASE_URL || 'postgres://ambotaka:ambotaka@localhost:5432/ambotaka',
     connectionTimeoutMillis: 30_000,
+    options: '-c search_path=public,extensions',
   });
   await client.connect();
   let transaction = false;
