@@ -131,27 +131,28 @@ dépôt. La clé ne doit jamais être écrite dans un fichier suivi par Git.
 
 Le détail chiffré est conservé dans `/tmp/opencode/lot0/out/lot0-results.json` lors de l’exécution.
 
-## 10. Préparer automatiquement le réseau pour Render
+## 10. Préparer et déployer le réseau routier
 
-Le workflow GitHub [`Build Antananarivo road network`](../.github/workflows/osm-road-network.yml)
-télécharge l’extrait Madagascar de Geofabrik, découpe la zone d’Antananarivo, filtre les voies
-routables et publie `tana-roads.geojsonseq.gz` dans la release stable `osm-road-network`.
-Il peut être lancé manuellement depuis **GitHub → Actions** et s’exécute aussi mensuellement.
-Les données restent attribuées à OpenStreetMap et sous licence ODbL.
+Le réseau est extrait manuellement du fichier PBF local, puis le GeoJSON séquence
+compressé est poussé dans le dépôt avec le code. Le PBF complet ne doit pas être ajouté au dépôt.
 
-Avant le premier déploiement de l’API Render :
+Installer PyOsmium dans un environnement virtuel, puis depuis la racine du dépôt exécuter :
 
-1. Lancer le workflow et attendre sa réussite ; vérifier que la release `osm-road-network` contient
-   `tana-roads.geojsonseq.gz`.
-2. Synchroniser le Blueprint Render. `ROAD_NETWORK_URL` pointe vers cet asset et la commande de
-   démarrage exécute les migrations puis l’import conditionnel avant de démarrer l’API. Si Render
-   démarre avant la publication de la release, l’API reste disponible sans réseau et les logs le
-   signalent ; relancer ensuite le déploiement API pour effectuer l’import.
-3. Vérifier les logs Render : ils indiquent le nombre de voies lues et de tronçons créés. Si le réseau
-   est déjà présent, l’import est ignoré ; un verrou Postgres protège les démarrages simultanés.
-4. Dans la console, la page **Trafic agrégé** doit afficher un nombre de tronçons importés avant que
-   le bouton de démarrage de la simulation soit activé.
+    python3 -m venv .venv-osm
+    .venv-osm/bin/pip install osmium
+    .venv-osm/bin/python backend/scripts/extract-road-network.py madagascar-261130.osm.pbf
 
-Le workflow mensuel met à jour l’asset GitHub, mais ne remplace pas automatiquement un réseau déjà
-chargé dans la base : aucune donnée routière n’est supprimée ou remplacée au redémarrage. Pour
-actualiser un réseau de production, prévoir une migration contrôlée et une sauvegarde de la base.
+Le script sélectionne les voies routables qui traversent la zone Antananarivo et écrit
+`backend/data/antananarivo-roads.geojsonseq.gz`. Il conserve les identifiants OSM, le type de route,
+le nom et le sens unique. Les vitesses de référence sont ensuite estimées par classe par le script
+d’import. Le fichier compressé est versionné avec le code ; le gros PBF reste ignoré par Git.
+
+Au démarrage, Render applique les migrations et importe ce fichier uniquement si aucun tronçon avec
+vitesse exploitable n’existe dans la zone. Un verrou PostgreSQL évite deux imports concurrents ;
+les logs indiquent le nombre de voies lues et de tronçons créés. Les redémarrages ne remplacent ni
+ne suppriment le réseau déjà importé. Dans la console **Trafic agrégé**, vérifier le nombre de
+tronçons exploitable avant de démarrer la simulation.
+
+Données © OpenStreetMap contributors, disponibles sous licence ODbL. Pour actualiser le réseau,
+générer une nouvelle version du fichier, la pousser avec le code et effectuer une migration contrôlée
+de la base ; ne pas effacer l’ancien réseau sans sauvegarde vérifiée.

@@ -1,6 +1,7 @@
 // Import GeoJSON or GeoJSON Text Sequences into PostGIS, splitting long lines for matching.
-// With no file argument, ROAD_NETWORK_URL is used and existing road data is left untouched.
+// With no file argument, ROAD_NETWORK_FILE is used and existing road data is left untouched.
 const fs = require('fs');
+const path = require('path');
 const readline = require('readline');
 const zlib = require('zlib');
 const { Readable } = require('stream');
@@ -18,10 +19,6 @@ const IMPORT_LOCK = 7_310_081;
 async function openSource(source) {
   if (/^https?:\/\//i.test(source)) {
     const response = await fetch(source, { signal: AbortSignal.timeout(10 * 60 * 1000) });
-    if (response.status === 404) {
-      console.warn('Asset OSM absent (HTTP 404) ; API démarrée sans réseau. Publiez le réseau GitHub puis redéployez l’API.');
-      return null;
-    }
     if (!response.ok || !response.body) {
       throw new Error(`Téléchargement du réseau OSM impossible (HTTP ${response.status}).`);
     }
@@ -130,11 +127,8 @@ async function importStream(client, source, maxLen) {
 
 (async () => {
   const [file, maxLenArg] = process.argv.slice(2);
-  const source = file || process.env.ROAD_NETWORK_URL;
+  const source = file || process.env.ROAD_NETWORK_FILE || path.join(__dirname, '../data/antananarivo-roads.geojsonseq.gz');
   const maxLen = Number(maxLenArg) || 150;
-  if (!source) {
-    throw new Error('Indiquez un GeoJSON ou configurez ROAD_NETWORK_URL.');
-  }
 
   const client = new Client({
     connectionString: process.env.DATABASE_URL || 'postgres://ambotaka:ambotaka@localhost:5432/ambotaka',
@@ -155,8 +149,11 @@ async function importStream(client, source, maxLen) {
       console.log(`Réseau routier déjà présent autour d’Antananarivo (${existing} tronçons exploitables) ; import ignoré.`);
       return;
     }
+    if (!/^https?:\/\//i.test(source) && !fs.existsSync(source)) {
+      throw new Error(`Fichier réseau routier introuvable : ${source}`);
+    }
 
-    console.log(`Import initial du réseau routier depuis ${file ? 'le fichier fourni' : 'ROAD_NETWORK_URL'}…`);
+    console.log(`Import initial du réseau routier depuis ${source}…`);
     await client.query('BEGIN');
     transaction = true;
     const result = await importStream(client, source, maxLen);

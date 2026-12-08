@@ -106,7 +106,7 @@ export default function Traffic() {
                     <Notice kind="danger">
                       Aucun tronçon routier exploitable autour d’Antananarivo ({simulation.data.network.totalSegments} au total).
                       L’import automatique s’exécute au démarrage de l’API ;
-                      vérifiez ROAD_NETWORK_URL et les logs Render, puis redéployez l’API.
+                      vérifiez le fichier ROAD_NETWORK_FILE et les logs Render, puis redéployez l’API.
                     </Notice>
                   )}
                   <p className="text-xs text-muted">

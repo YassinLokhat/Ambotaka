@@ -162,7 +162,7 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
            config = config || jsonb_build_object('stopReason','AUCUN_SEGMENT') WHERE id=$1`, [run.id]);
       throw new ForbiddenException({
         code: 'SIMULATION_NO_SEGMENTS',
-        message: 'Aucun tronçon routier exploitable autour d’Antananarivo. Vérifiez que ROAD_NETWORK_URL est configurée et que l’import du réseau OSM a réussi dans les logs Render, puis redéployez l’API.',
+        message: 'Aucun tronçon routier exploitable autour d’Antananarivo. Vérifiez que le fichier ROAD_NETWORK_FILE est présent et que son import a réussi dans les logs Render, puis redéployez l’API.',
       });
     }
 
