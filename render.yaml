@@ -39,8 +39,6 @@ services:
         value: "true"
       - key: ROAD_NETWORK_FILE
         value: data/antananarivo-roads.geojsonseq.gz
-      - key: ROAD_NETWORK_AUTO_IMPORT
-        value: "true"
       - key: MAP_LANGUAGE
         value: fr-FR
       - key: TRUST_PROXY

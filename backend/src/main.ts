@@ -12,7 +12,7 @@ import { AllExceptionsFilter } from './shared/filters/http-exception.filter';
 const logger = new Logger('RoadNetworkImport');
 
 function startRoadNetworkImport() {
-  if (process.env.ROAD_NETWORK_AUTO_IMPORT !== 'true') return;
+  if (process.env.NODE_ENV !== 'production' || process.env.ROAD_NETWORK_AUTO_IMPORT === 'false') return;
 
   const script = join(__dirname, '../scripts/import-segments.js');
   logger.log('L’API est disponible ; lancement de l’import OSM en arrière-plan.');
