@@ -1,4 +1,5 @@
-CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;
 
 CREATE TABLE driver_installations (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),

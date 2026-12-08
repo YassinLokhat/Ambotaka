@@ -8,7 +8,10 @@ const databaseUrl = require('./database-url');
   if (!username || !password) { console.error('Usage: node scripts/create-admin.js <identifiant> <mot_de_passe> [ROLE]'); process.exit(1); }
   if (!/^[a-z0-9._-]{3,32}$/.test(username)) { console.error('Identifiant invalide (3-32 car. : a-z 0-9 . _ -)'); process.exit(1); }
   if (password.length < 12) { console.error('Mot de passe : 12 caractères minimum.'); process.exit(1); }
-  const c = new Client({ connectionString: databaseUrl() });
+  const c = new Client({
+    connectionString: databaseUrl(),
+    options: '-c search_path=public,extensions',
+  });
   await c.connect();
   const r = await c.query('SELECT id FROM roles WHERE name=$1', [role]);
   if (!r.rowCount) { console.error(`Rôle inconnu : ${role}`); process.exit(1); }

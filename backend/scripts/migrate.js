@@ -7,6 +7,7 @@ const databaseUrl = require('./database-url');
 (async () => {
   const client = new Client({
     connectionString: databaseUrl(),
+    options: '-c search_path=public,extensions',
   });
   await client.connect();
   await client.query(

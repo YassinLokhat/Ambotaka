@@ -7,7 +7,7 @@ describe('database URL resolution', () => {
 
   it('requires an explicit URL in production', () => {
     expect(() => databaseUrl({ NODE_ENV: 'production' })).toThrow(
-      'DATABASE_URL is required in production; configure the Render Postgres connection string.',
+      'DATABASE_URL is required in production; configure the managed PostgreSQL connection string.',
     );
   });
 
