@@ -116,6 +116,9 @@ async function importStream(client, source, maxLen) {
     if (batch.length === BATCH_SIZE) {
       segmentsInserted += await insertBatch(client, batch, maxLen);
       batch = [];
+      if (featuresRead % 1000 === 0) {
+        console.log(`${featuresRead} voies lues, ${segmentsInserted} tronçons créés…`);
+      }
     }
   }
   segmentsInserted += await insertBatch(client, batch, maxLen);

@@ -7,7 +7,7 @@ services:
     branch: dev
     rootDir: backend
     buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
-    startCommand: npm run migrate && npm run import:road-network && npm run start
+    startCommand: npm run migrate && npm run start
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV
@@ -39,6 +39,8 @@ services:
         value: "true"
       - key: ROAD_NETWORK_FILE
         value: data/antananarivo-roads.geojsonseq.gz
+      - key: ROAD_NETWORK_AUTO_IMPORT
+        value: "true"
       - key: MAP_LANGUAGE
         value: fr-FR
       - key: TRUST_PROXY

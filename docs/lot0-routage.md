@@ -147,11 +147,12 @@ Le script sélectionne les voies routables qui traversent la zone Antananarivo e
 le nom et le sens unique. Les vitesses de référence sont ensuite estimées par classe par le script
 d’import. Le fichier compressé est versionné avec le code ; le gros PBF reste ignoré par Git.
 
-Au démarrage, Render applique les migrations et importe ce fichier uniquement si aucun tronçon avec
-vitesse exploitable n’existe dans la zone. Un verrou PostgreSQL évite deux imports concurrents ;
-les logs indiquent le nombre de voies lues et de tronçons créés. Les redémarrages ne remplacent ni
-ne suppriment le réseau déjà importé. Dans la console **Trafic agrégé**, vérifier le nombre de
-tronçons exploitable avant de démarrer la simulation.
+Au démarrage, Render applique les migrations puis démarre l’API sans attendre l’import. Une fois le
+port ouvert, l’API lance l’import en arrière-plan uniquement si aucun tronçon avec vitesse exploitable
+n’existe dans la zone. Un verrou PostgreSQL évite deux imports concurrents ; les logs indiquent la
+progression et le nombre de voies lues et tronçons créés. Les redémarrages ne remplacent ni ne
+suppriment le réseau déjà importé. Dans la console **Trafic agrégé**, vérifier le nombre de tronçons
+exploitables avant de démarrer la simulation.
 
 Données © OpenStreetMap contributors, disponibles sous licence ODbL. Pour actualiser le réseau,
 générer une nouvelle version du fichier, la pousser avec le code et effectuer une migration contrôlée
