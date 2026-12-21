@@ -30,3 +30,10 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 .idea/
+
+#Ambotaka-template
+/ambotaka-template/
+/Ambotaka-maquette-web/
+
+
+/asset/

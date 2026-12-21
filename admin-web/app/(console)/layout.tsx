@@ -2,20 +2,20 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Activity, ClipboardList, Gauge, Inbox, MapPinned, Route, Settings2, ShieldCheck, Siren, TrafficCone, LogOut } from 'lucide-react';
+import { Activity, Bell, ChevronDown, ClipboardList, Inbox, LayoutDashboard, LogOut, MapPinned, Settings2, ShieldCheck, Siren, TrafficCone, Users } from 'lucide-react';
 import { AuthContext, Me } from '@/lib/auth-context';
 import { CSRF_HEADER, CSRF_VALUE } from '@/lib/backend-const';
 
-const NAV: { href: string; label: string; perm: string; icon: typeof Activity }[] = [
-  { href: '/', label: 'Tableau de bord', perm: 'admin.metrics.read', icon: Gauge },
-  { href: '/incidents-techniques', label: 'Incidents techniques', perm: 'admin.tech.read', icon: Siren },
-  { href: '/signalements', label: 'Incidents routiers', perm: 'admin.community.read', icon: MapPinned },
-  { href: '/retours', label: 'Retours utilisateurs', perm: 'admin.feedback.read', icon: Inbox },
-  { href: '/trafic', label: 'Trafic agrégé', perm: 'admin.traffic.read', icon: TrafficCone },
-  { href: '/confidentialite', label: 'Suppressions', perm: 'admin.privacy.read', icon: ShieldCheck },
-  { href: '/configuration', label: 'Configuration', perm: 'admin.config.read', icon: Settings2 },
-  { href: '/administrateurs', label: 'Administrateurs', perm: 'admin.users.read', icon: Route },
-  { href: '/audit', label: 'Journal d’audit', perm: 'admin.audit.read', icon: ClipboardList },
+const NAV: { href: string; label: string; perm: string; icon: typeof Activity; group: string }[] = [
+  { href: '/', label: 'Vue d’ensemble', perm: 'admin.metrics.read', icon: LayoutDashboard, group: 'PILOTAGE' },
+  { href: '/incidents-techniques', label: 'Incidents techniques', perm: 'admin.tech.read', icon: Siren, group: 'PILOTAGE' },
+  { href: '/signalements', label: 'Incidents routiers', perm: 'admin.community.read', icon: MapPinned, group: 'PILOTAGE' },
+  { href: '/retours', label: 'Retours utilisateurs', perm: 'admin.feedback.read', icon: Inbox, group: 'PILOTAGE' },
+  { href: '/trafic', label: 'Trafic agrégé', perm: 'admin.traffic.read', icon: TrafficCone, group: 'PILOTAGE' },
+  { href: '/confidentialite', label: 'Suppressions', perm: 'admin.privacy.read', icon: ShieldCheck, group: 'GESTION' },
+  { href: '/administrateurs', label: 'Utilisateurs & rôles', perm: 'admin.users.read', icon: Users, group: 'GESTION' },
+  { href: '/audit', label: 'Journal d’audit', perm: 'admin.audit.read', icon: ClipboardList, group: 'SÉCURITÉ' },
+  { href: '/configuration', label: 'Configuration', perm: 'admin.config.read', icon: Settings2, group: 'SYSTÈME' },
 ];
 
 export default function ConsoleLayout({ children }: { children: React.ReactNode }) {
@@ -52,7 +52,7 @@ export default function ConsoleLayout({ children }: { children: React.ReactNode 
       : <main className="console-main"><section className="console-panel max-w-xl p-6" role="alert">
           <h1 className="text-xl font-bold">{sessionError ? 'Connexion au service impossible' : 'Session indisponible'}</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">La console n’a pas pu vérifier votre session. Vérifiez votre connexion puis réessayez.</p>
-          <button type="button" className="mt-5 min-h-10 rounded-lg bg-signal px-4 py-2 text-sm font-bold text-black" onClick={() => window.location.reload()}>Réessayer</button>
+          <button type="button" className="mt-5 min-h-10 rounded-lg bg-signal px-4 py-2 text-sm font-bold text-white" onClick={() => window.location.reload()}>Réessayer</button>
         </section></main>;
   }
   const can = (p: string) => me.permissions.includes(p);
@@ -64,23 +64,37 @@ export default function ConsoleLayout({ children }: { children: React.ReactNode 
           <div className="hazard h-1.5" />
           <div className="console-brand-row">
             <Link href="/" className="console-brand" aria-label="Ambotaka, tableau de bord">
-              <span className="console-brand-mark"><Activity size={21} strokeWidth={2.4} /></span>
-              <span><strong>Ambotaka</strong><small>Centre de supervision</small></span>
+              <span className="console-brand-mark">A</span>
+              <span><strong>AMBOTAKA</strong><small>TRAFFIC INTELLIGENCE</small></span>
             </Link>
           </div>
+          <div className="console-workspace"><span className="console-status-dot" />Console de supervision<ChevronDown size={14} aria-hidden="true" /></div>
           <nav className="console-nav" aria-label="Navigation principale">
-            {NAV.filter((n) => can(n.perm)).map(({ icon: Icon, ...n }) => {
-              const active = n.href === '/' ? path === '/' : path.startsWith(n.href);
+            {['PILOTAGE', 'GESTION', 'SÉCURITÉ', 'SYSTÈME'].map((group) => {
+              const items = NAV.filter((n) => n.group === group && can(n.perm));
+              if (!items.length) return null;
               return (
-                <Link key={n.href} href={n.href}
-                  aria-current={active ? 'page' : undefined}
-                  className="console-nav-link">
-                  <Icon size={17} aria-hidden="true" />
-                  <span>{n.label}</span>
-                </Link>
+                <div key={group} className="console-nav-group">
+                  <span>{group}</span>
+                  {items.map(({ icon: Icon, ...n }) => {
+                    const active = n.href === '/' ? path === '/' : path.startsWith(n.href);
+                    return (
+                      <Link key={n.href} href={n.href}
+                        aria-current={active ? 'page' : undefined}
+                        className="console-nav-link">
+                        <Icon size={17} aria-hidden="true" />
+                        <span>{n.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
               );
             })}
           </nav>
+          <Link href="/configuration" className="console-help">
+            <span className="console-help-icon" aria-hidden="true">?</span>
+            <span><strong>Besoin d’aide ?</strong><small>Consulter la configuration</small></span>
+          </Link>
           <div className="console-account">
             <div className="console-account-copy">
               <strong>{me.username}</strong>
@@ -91,7 +105,17 @@ export default function ConsoleLayout({ children }: { children: React.ReactNode 
             </button>
           </div>
         </aside>
-        <main className="console-main"><div className="console-main-inner">{children}</div></main>
+        <main className="console-main">
+          <header className="console-topbar">
+            <div className="console-breadcrumb"><span>Console</span><span aria-hidden="true">/</span><strong>{NAV.find((item) => item.href === path || (item.href !== '/' && path.startsWith(item.href)))?.label ?? 'Console'}</strong></div>
+            <div className="console-topbar-actions">
+              <span className="console-session-status"><span className="console-status-dot" />Session active</span>
+              {can('admin.tech.read') && <Link href="/incidents-techniques" className="console-notice-link" aria-label="Voir les incidents techniques"><Bell size={18} aria-hidden="true" /></Link>}
+              <span className="console-user-avatar" aria-hidden="true">{me.username.slice(0, 2).toUpperCase()}</span>
+            </div>
+          </header>
+          <div className="console-main-inner">{children}</div>
+        </main>
       </div>
     </AuthContext.Provider>
   );

@@ -1,0 +1,373 @@
+import { useCallback, useRef, useState } from "react";
+import * as Crypto from "expo-crypto";
+import * as Location from "expo-location";
+import { useFocusEffect, useRouter } from "expo-router";
+import { StyleSheet, View } from "react-native";
+import { IconCornerUpRight, IconRefresh } from "@tabler/icons-react-native";
+import { AppBanner, AppButton, AppCard, AppHeader, AppPill, AppScreen, AppText, ButtonLabel } from "@/src/core/ui";
+import { spacing, typography, useTheme } from "@/src/core/theme";
+import { ApiError, api, type Coordinate, type Recommendation } from "@/src/core/api";
+import { getActiveTrip, updateActiveTrip, finishTrip, type ActiveTrip } from "@/src/feature/navigation/tripStore";
+import { requestForegroundLocation } from "@/src/core/location/foregroundLocation";
+import { TomTomMapProvider } from "@/src/feature/map/components/MapProvider";
+
+const OBSERVATION_INTERVAL_MS = 30_000;
+const RECOMMENDATION_INTERVAL_MS = 90_000;
+const ARRIVAL_RADIUS_METERS = 35;
+const STEP_RADIUS_METERS = 45;
+
+function distanceMeters(from: Coordinate, to: Coordinate): number {
+  const radians = (degrees: number) => degrees * Math.PI / 180;
+  const latDelta = radians(to.lat - from.lat);
+  const lonDelta = radians(to.lon - from.lon);
+  const value = Math.sin(latDelta / 2) ** 2
+    + Math.cos(radians(from.lat)) * Math.cos(radians(to.lat)) * Math.sin(lonDelta / 2) ** 2;
+  return 6_371_000 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
+}
+
+function formatDistance(meters: number | null): string {
+  if (meters === null || !Number.isFinite(meters)) return "Données insuffisantes";
+  return meters >= 1000
+    ? `${(meters / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km`
+    : `${Math.max(0, Math.round(meters))} m`;
+}
+
+function formatDuration(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds)) return "Données insuffisantes";
+  return `${Math.max(0, Math.round(seconds / 60))} min`;
+}
+
+export default function NavigationScreen() {
+  const router = useRouter();
+  const { colors } = useTheme();
+  const [trip, setTrip] = useState<ActiveTrip | null>(null);
+  const [position, setPosition] = useState<Coordinate | null>(null);
+  const [positionAccuracy, setPositionAccuracy] = useState<number | null>(null);
+  const [recommendation, setRecommendation] = useState<Recommendation | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [positionError, setPositionError] = useState<string | null>(null);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [trackingRetry, setTrackingRetry] = useState(0);
+  const finished = useRef(false);
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    let subscription: Location.LocationSubscription | null = null;
+    let activeTripState: ActiveTrip | null = null;
+    const clock = setInterval(() => setCurrentTime(Date.now()), 15_000);
+    let consentGranted = false;
+    let lastObservationAt = 0;
+    let lastRecommendationAt = 0;
+
+    const stop = () => subscription?.remove();
+    const finish = async (status: "TERMINE" | "INTERROMPU") => {
+      if (finished.current) return;
+      finished.current = true;
+      setBusy(true);
+      try {
+        const summary = await finishTrip(status);
+        if (!summary) {
+          setMessage("Aucun trajet actif n’a été trouvé.");
+          finished.current = false;
+          return;
+        }
+        router.replace({ pathname: "/trip-summary", params: { tripId: summary.id } });
+      } catch (cause) {
+        setMessage(cause instanceof Error ? cause.message : "Le résumé du trajet n’a pas pu être enregistré.");
+        finished.current = false;
+      } finally {
+        if (active) setBusy(false);
+      }
+    };
+
+    const onPosition = async (location: Location.LocationObject) => {
+      if (!active) return;
+      const activeTrip = activeTripState;
+      if (!activeTrip) return;
+      const current: Coordinate = { lat: location.coords.latitude, lon: location.coords.longitude };
+      setPosition(current);
+      setPositionAccuracy(location.coords.accuracy);
+      setCurrentTime(location.timestamp);
+
+      const remainingDistance = distanceMeters(current, activeTrip.destination);
+      if (remainingDistance <= ARRIVAL_RADIUS_METERS) {
+        await finish("TERMINE");
+        return;
+      }
+
+      const steps = activeTrip.route.steps ?? [];
+      const step = steps[activeTrip.stepIndex];
+      if (step) {
+        const stepCoordinate = { lat: step.location[1], lon: step.location[0] };
+        if (distanceMeters(current, stepCoordinate) <= STEP_RADIUS_METERS && activeTrip.stepIndex < steps.length - 1) {
+          const nextStepIndex = activeTrip.stepIndex + 1;
+          const updatedTrip = { ...activeTrip, stepIndex: nextStepIndex };
+          activeTripState = updatedTrip;
+          setTrip(updatedTrip);
+          try {
+            await updateActiveTrip({ stepIndex: nextStepIndex });
+          } catch (cause) {
+            setMessage(cause instanceof Error ? cause.message : "La progression du trajet n’a pas pu être enregistrée.");
+          }
+        }
+      }
+
+      const now = Date.now();
+      const accuracy = location.coords.accuracy;
+      const speed = Math.max(0, location.coords.speed ?? 0);
+      if (
+        consentGranted
+        && accuracy !== null
+        && Number.isFinite(accuracy)
+        && accuracy <= 30
+        && Number.isFinite(speed)
+        && speed <= 45
+        && now - lastObservationAt >= OBSERVATION_INTERVAL_MS
+      ) {
+        lastObservationAt = now;
+        const observation = {
+          clientObsId: Crypto.randomUUID(),
+          observedAt: new Date(location.timestamp).toISOString(),
+          lat: current.lat,
+          lon: current.lon,
+          accuracyMeters: accuracy,
+          speedMps: speed,
+          ...(location.coords.heading !== null ? { headingDeg: location.coords.heading } : {}),
+        };
+        void api.postObservations([observation]).then((result) => {
+          if (active && result.rejected.length > 0) {
+            setMessage("Une observation de trafic n’a pas été retenue par le serveur.");
+          }
+        }).catch((cause: unknown) => {
+          if (active) setMessage(cause instanceof ApiError ? cause.message : "L’observation de trafic n’a pas pu être transmise.");
+        });
+      }
+
+      if (now - lastRecommendationAt >= RECOMMENDATION_INTERVAL_MS) {
+        lastRecommendationAt = now;
+        void api.evaluateRecommendation({
+          sessionId: activeTrip.sessionId,
+          position: current,
+          destination: activeTrip.destination,
+          currentRoute: activeTrip.route.geometry.coordinates,
+        }).then((result) => {
+          if (active && result.recommendation) {
+            setRecommendation(result.recommendation);
+            activeTripState = { ...activeTrip, recommendation: result.recommendation };
+            void updateActiveTrip({ recommendation: result.recommendation }).catch((cause: unknown) => {
+              if (active) setMessage(cause instanceof Error ? cause.message : "La recommandation n’a pas pu être enregistrée.");
+            });
+          }
+        }).catch((cause: unknown) => {
+          if (active) setMessage(cause instanceof ApiError ? cause.message : "Les recommandations ne sont pas disponibles.");
+        });
+      }
+    };
+
+    const start = async () => {
+      setLoading(true);
+      setMessage(null);
+      setPositionError(null);
+      try {
+        const activeTrip = await getActiveTrip();
+        if (!active) return;
+        if (!activeTrip) {
+          setTrip(null);
+          setMessage("Aucun trajet actif n’a été trouvé. Choisissez un itinéraire pour commencer.");
+          return;
+        }
+        setTrip(activeTrip);
+        setRecommendation(activeTrip.recommendation);
+        activeTripState = activeTrip;
+        finished.current = false;
+        setCurrentTime(Date.now());
+
+        try {
+          const consent = await api.getStatisticsConsent();
+          consentGranted = consent.statistics.granted === true;
+        } catch (cause) {
+          consentGranted = false;
+          if (active) {
+            setMessage(cause instanceof ApiError
+              ? "Le consentement statistique n’a pas pu être vérifié. Aucune observation ne sera envoyée."
+              : "Le consentement statistique est indisponible. Aucune observation ne sera envoyée.");
+          }
+        }
+
+        if (trackingRetry > 0) {
+          const permission = await requestForegroundLocation();
+          if (!permission.granted) {
+            setPositionError("Autorisation GPS refusée. Les instructions calculées restent consultables, sans suivi de position.");
+            return;
+          }
+          setPosition(permission.coordinate);
+          setPositionAccuracy(permission.accuracyMeters);
+        } else {
+          const permission = await Location.getForegroundPermissionsAsync();
+          if (!permission.granted) {
+            setPositionError("Autorisation GPS indisponible. Les instructions calculées restent consultables, sans suivi de position.");
+            return;
+          }
+        }
+        subscription = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.Balanced,
+            distanceInterval: 10,
+            timeInterval: 5000,
+          },
+          (location) => void onPosition(location),
+        );
+      } catch (cause) {
+        if (active) setMessage(cause instanceof Error ? cause.message : "La navigation n’a pas pu être démarrée.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    void start();
+    return () => {
+      active = false;
+      clearInterval(clock);
+      stop();
+    };
+  }, [router, trackingRetry]));
+
+  const stopNavigation = async () => {
+    if (finished.current) return;
+    finished.current = true;
+    setBusy(true);
+    try {
+      const summary = await finishTrip("INTERROMPU");
+      if (!summary) {
+        setMessage("Aucun trajet actif n’a été trouvé.");
+        finished.current = false;
+        return;
+      }
+      router.replace({ pathname: "/trip-summary", params: { tripId: summary.id } });
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "Le trajet n’a pas pu être terminé.");
+      finished.current = false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const requestLocationAgain = () => {
+    setPositionError(null);
+    setTrackingRetry((value) => value + 1);
+  };
+
+  if (loading) {
+    return <AppScreen><View style={styles.center}><AppText variant="muted">Préparation de la navigation…</AppText></View></AppScreen>;
+  }
+  if (!trip) {
+    return (
+      <AppScreen>
+        <AppHeader title="Navigation" back />
+        <View style={styles.center}>
+          <AppBanner tone="warning" title="Navigation indisponible" message={message ?? "Aucun trajet actif n’a été trouvé."} />
+          <AppButton onPress={() => router.replace("/destination")}><ButtonLabel>Choisir un itinéraire</ButtonLabel></AppButton>
+          <AppButton variant="outline" onPress={() => router.replace("/(tabs)/map")}>Retour à la carte</AppButton>
+        </View>
+      </AppScreen>
+    );
+  }
+
+  const steps = trip.route.steps ?? [];
+  const step = steps[trip.stepIndex];
+  const maneuverDistance = step
+    ? position
+      ? distanceMeters(position, { lat: step.location[1], lon: step.location[0] })
+      : step.distanceMeters
+    : null;
+  const totalDuration = trip.route.estimatedDurationSeconds ?? trip.route.durationSeconds;
+  const elapsedDuration = currentTime === 0
+    ? 0
+    : Math.max(0, Math.floor((currentTime - Date.parse(trip.startedAt)) / 1000));
+  const remainingDuration = Number.isFinite(totalDuration) ? Math.max(0, totalDuration - elapsedDuration) : null;
+  const mapCenter = position ?? trip.origin;
+  const gpsImprecise = positionAccuracy !== null && positionAccuracy > 100;
+
+  return (
+    <AppScreen scroll contentStyle={styles.screen}>
+      <AppHeader title="Navigation" subtitle={`Vers ${trip.destinationName}`} back />
+      {step ? (
+        <View style={[styles.maneuver, { backgroundColor: colors.nightSurface }]}>
+          <IconCornerUpRight size={37} color={colors.nightText} />
+          <View style={styles.maneuverCopy}>
+            <AppText style={[styles.distance, { color: colors.nightText }]}>{formatDistance(maneuverDistance)}</AppText>
+            <AppText style={[styles.maneuverTitle, { color: colors.nightText }]}>{step.instruction}</AppText>
+            <AppText style={{ color: colors.nightMuted, fontSize: 11 }}>Instruction calculée pour votre itinéraire</AppText>
+          </View>
+        </View>
+      ) : (
+        <AppBanner tone="warning" title="Guidage indisponible" message="Aucune instruction de manœuvre n’a été fournie pour cet itinéraire." />
+      )}
+      <TomTomMapProvider
+        center={mapCenter}
+        route={trip.route.geometry.coordinates}
+        variant="navigation"
+        showPin={Boolean(position)}
+        height={310}
+      />
+      {positionError ? (
+        <AppBanner title="Suivi GPS indisponible" message={positionError} />
+      ) : gpsImprecise ? (
+        <AppBanner tone="warning" title="GPS imprécis" message="Le guidage continue avec une position approximative." />
+      ) : null}
+      {message ? <AppBanner tone="warning" title="Information de navigation" message={message} /> : null}
+      {recommendation ? (
+        <AppCard>
+          <AppPill tone="success">ALTERNATIVE DISPONIBLE</AppPill>
+          <AppText variant="title">Un itinéraire alternatif est proposé</AppText>
+          <AppText variant="muted">
+            Gain estimé : {formatDuration(recommendation.gainSeconds)} · {formatDistance(recommendation.proposedRoute.distanceMeters)}
+          </AppText>
+          <AppButton onPress={() => router.push(`/reroute?recommendationId=${encodeURIComponent(recommendation.id)}`)}>
+            <ButtonLabel>Comparer l’alternative</ButtonLabel>
+          </AppButton>
+        </AppCard>
+      ) : null}
+      <View style={styles.metrics}>
+        <Metric value={formatDuration(remainingDuration ?? null)} label="Temps estimé restant" />
+        <Metric value={formatDistance(trip.route.distanceMeters)} label="Distance initiale" />
+        {positionAccuracy !== null ? <Metric value={`±${Math.round(positionAccuracy)} m`} label="Précision GPS" /> : null}
+      </View>
+      <View style={styles.row}>
+        <AppButton variant="outline" onPress={() => router.push("/reroute")}>Options d’itinéraire</AppButton>
+        <AppButton disabled={busy} variant="danger" onPress={() => void stopNavigation()}>
+          <ButtonLabel tone="danger">{busy ? "Finalisation…" : "Terminer"}</ButtonLabel>
+        </AppButton>
+      </View>
+      {positionError ? <AppButton variant="outline" onPress={() => void requestLocationAgain()}><View style={styles.buttonRow}><IconRefresh size={16} color={colors.primary} /><AppText style={{ color: colors.primary, fontFamily: typography.semibold }}>Réessayer le GPS</AppText></View></AppButton> : null}
+      <AppButton variant="quiet" onPress={() => router.push("/navigation-interrupted")}>
+        <AppText style={{ color: colors.primary, fontFamily: typography.semibold }}>Navigation interrompue</AppText>
+      </AppButton>
+    </AppScreen>
+  );
+}
+
+function Metric({ value, label }: { value: string; label: string }) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.metric, { backgroundColor: colors.surface }]}>
+      <AppText variant="title">{value}</AppText>
+      <AppText variant="label">{label}</AppText>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { gap: spacing.md, padding: spacing.lg },
+  center: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.xl },
+  maneuver: { alignItems: "center", borderRadius: 17, flexDirection: "row", gap: 13, padding: 14 },
+  maneuverCopy: { flex: 1, gap: 1 },
+  distance: { fontFamily: typography.display, fontSize: 32, lineHeight: 40 },
+  maneuverTitle: { fontFamily: typography.semibold, fontSize: 15 },
+  metrics: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  metric: { borderRadius: 13, flex: 1, gap: 3, minWidth: 100, padding: 10 },
+  row: { flexDirection: "row", gap: spacing.sm },
+  buttonRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "center" },
+});

@@ -35,6 +35,22 @@ la recherche de lieux et la comparaison d’itinéraires, le signalement d’inc
 navigation, les notifications liées aux incidents, le profil et les réglages. L’historique des
 trajets et certaines préférences restent stockés localement sur l’appareil.
 
+### Interfaces mobiles
+
+- Les écrans mobile réutilisent les tokens de `mobile-android/src/core/theme.ts` : palettes
+  claire/sombre, espacements, typographies et rayons. Le choix clair/sombre/système est enregistré
+  dans les préférences locales, y compris pour la carte.
+- Les parcours couvrent l’onboarding et les permissions, la recherche et la comparaison
+  d’itinéraires, la navigation, les incidents et leurs filtres, le signalement en plusieurs étapes,
+  les notifications, l’historique, le profil invité, l’aide et la confidentialité.
+- Le signalement demande catégorie, description facultative et position sur carte avant
+  confirmation. Les données API actuelles ne définissent pas de champ de gravité ; l’interface
+  n’invente donc pas de niveau qui ne serait pas transmis.
+- L’historique ne conserve pas de trace GPS ni de géométrie d’itinéraire. Le détail affiche les
+  résumés disponibles et explique cette limite au lieu de présenter une carte fictive.
+- Les états de trafic simulé restent distingués des mesures reçues ; les écrans ne présentent pas
+  la simulation comme une observation réelle.
+
 ## Lot 3 : navigation et restauration
 
 Logique pure et testée dans `mobile-android/src/feature/navigation/session/` (`npm test` dans `mobile-android`) :

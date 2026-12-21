@@ -1,11 +1,11 @@
 import type { Config } from 'tailwindcss';
 
-// Console de supervision sombre, avec jaune réservé aux actions et indicateurs clés.
+// Palette de la console de supervision Ambotaka.
 export default {
   content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}', './lib/**/*.{ts,tsx}'],
   theme: {
     extend: {
-      colors: { ink: '#0B1220', panel: '#111B2B', panel2: '#172438', line: '#26364B', signal: '#F2B84B', danger: '#F87171', ok: '#48C78E', warn: '#F5B942', muted: '#A4B1C2' },
+      colors: { ink: '#1B2430', panel: '#FFFFFF', panel2: '#F4F6F9', line: '#E3E8EF', signal: '#2878F0', danger: '#B82E35', ok: '#0B7551', warn: '#D99A32', muted: '#526477' },
       fontFamily: { mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'] },
     },
   },

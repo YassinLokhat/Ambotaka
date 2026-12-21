@@ -45,7 +45,7 @@ export default function Admins() {
                           <button key={r.id} title={has ? 'Retirer ce rôle' : 'Ajouter ce rôle'}
                             onClick={() => { const next = toggle(u.roles, r.name); if (!next.length) return setMsg({ kind: 'danger', text: 'Un administrateur doit avoir au moins un rôle.' });
                               run(() => api(`users/${u.id}`, { method: 'PATCH', body: { roles: next } }), `Rôles de ${u.username} mis à jour.`); }}
-                            className={`rounded border px-2 py-0.5 font-mono text-[11px] ${has ? 'border-signal bg-signal/15 text-signal' : 'border-line text-muted hover:text-white'}`}>{r.name}</button>
+                            className={`rounded border px-2 py-0.5 font-mono text-[11px] ${has ? 'border-signal bg-signal/15 text-signal' : 'border-line text-muted hover:text-ink'}`}>{r.name}</button>
                         ) : (has ? <Badge key={r.id}>{r.name}</Badge> : null);
                       })}
                       {!roles.data && u.roles.map((r) => <Badge key={r}>{r}</Badge>)}

@@ -156,7 +156,7 @@ export default function Traffic() {
                         <label className="grid gap-1 text-sm">
                           Scénario
                           <select
-                            className="min-h-10 rounded-lg border border-line bg-panel px-3 text-white"
+                            className="min-h-10 rounded-lg border border-line bg-panel px-3 text-ink"
                             value={scenario}
                             onChange={(event) => setScenario(event.target.value as SimulationScenario)}
                             disabled={simulationBusy || !simulation.data.enabled}

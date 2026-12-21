@@ -52,7 +52,7 @@ export function Stat({ label, value, hint, tone: t }: { label: string; value: Re
 }
 
 export function Button({ variant = 'default', ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'default' | 'primary' | 'danger' }) {
-  const v = variant === 'primary' ? 'bg-signal text-black hover:brightness-110' : variant === 'danger' ? 'border border-danger/60 text-danger hover:bg-danger/10' : 'border border-line text-white hover:bg-panel2';
+  const v = variant === 'primary' ? 'bg-signal text-white hover:brightness-110' : variant === 'danger' ? 'border border-danger/60 text-danger hover:bg-danger/10' : 'border border-line text-ink hover:bg-panel2';
   return <button {...p} className={`min-h-10 rounded-lg px-3 py-1.5 text-sm font-semibold transition disabled:opacity-40 ${v} ${p.className ?? ''}`} />;
 }
 
@@ -94,8 +94,8 @@ export function Sparkline({ points, unit }: { points: { at: string; value: numbe
   const last = points[points.length - 1].value;
   return (
     <div>
-      <svg viewBox={`0 0 ${w} ${h}`} className="h-16 w-full"><path d={d} fill="none" stroke="#FFC400" strokeWidth="2" /></svg>
-      <div className="font-mono text-xs text-muted">dernier : <span className="text-white">{Math.round(last * 10) / 10}{unit ? ` ${unit}` : ''}</span> · max {Math.round(max * 10) / 10}</div>
+      <svg viewBox={`0 0 ${w} ${h}`} className="h-16 w-full"><path d={d} fill="none" stroke="#2878F0" strokeWidth="2" /></svg>
+      <div className="font-mono text-xs text-muted">dernier : <span className="text-ink">{Math.round(last * 10) / 10}{unit ? ` ${unit}` : ''}</span> · max {Math.round(max * 10) / 10}</div>
     </div>
   );
 }
