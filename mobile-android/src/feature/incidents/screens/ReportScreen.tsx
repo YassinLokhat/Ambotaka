@@ -16,7 +16,7 @@ import { AppBanner, AppButton, AppHeader, AppPill, AppScreen, AppText, ButtonLab
 import { radius, spacing, typography, useTheme } from "@/src/core/theme";
 import { requestForegroundLocation } from "@/src/core/location/foregroundLocation";
 import { reportCategories, reportSeverities } from "@/src/feature/incidents/mocks/report";
-import { TomTomMapProvider } from "@/src/feature/map/components/MapProvider";
+import { OpenFreeMapMapProvider } from "@/src/feature/map/components/MapProvider";
 
 export default function ReportScreen() {
   const router = useRouter();
@@ -120,7 +120,7 @@ export default function ReportScreen() {
           <AppText variant="title">Localisation *</AppText>
           {hasLocation ? (
             <>
-              <TomTomMapProvider
+              <OpenFreeMapMapProvider
                 center={{ lat: Number(params.lat), lon: Number(params.lon) }}
                 variant="report"
                 height={142}
@@ -148,7 +148,7 @@ export default function ReportScreen() {
                 <AppText style={{ color: colors.danger }}>Confirmez la position avant de poursuivre.</AppText>
               ) : (
                 <>
-                  <TomTomMapProvider variant="report" height={113} />
+                  <OpenFreeMapMapProvider variant="report" height={113} />
                   <AppText variant="muted">Position à confirmer.</AppText>
                 </>
               )}

@@ -26,6 +26,7 @@ export type RouteOption = {
   estimationConfidence?: number;
   dataInsufficient?: boolean;
   trafficDataMode?: "REEL" | "SIMULE" | "MIXTE" | "AUCUNE";
+  simulatedDelaySeconds?: number;
   recommended?: boolean;
   explanation?: string[];
   steps?: { instruction: string; distanceMeters: number; location: [number, number] }[];

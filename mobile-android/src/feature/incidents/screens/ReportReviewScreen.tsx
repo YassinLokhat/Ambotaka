@@ -1,12 +1,13 @@
 import { useState } from "react";
 import * as Crypto from "expo-crypto";
+import { Alert, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { StyleSheet, View } from "react-native";
 import { AppBanner, AppButton, AppCard, AppHeader, AppPill, AppScreen, AppText, ButtonLabel } from "@/src/core/ui";
 import { spacing, typography, useTheme } from "@/src/core/theme";
 import { useNetworkStatus } from "@/src/core/network/useNetworkStatus";
 import { ApiError, api, type IncidentType } from "@/src/core/api";
-import { TomTomMapProvider } from "@/src/feature/map/components/MapProvider";
+import { OpenFreeMapMapProvider } from "@/src/feature/map/components/MapProvider";
+import { recordNotification } from "@/src/feature/notifications/notificationStore";
 
 export default function ReportReviewScreen() {
   const params = useLocalSearchParams<{ category?: string; description?: string; severity?: string; location?: string; lat?: string; lon?: string; demo?: string }>();
@@ -60,6 +61,18 @@ export default function ReportReviewScreen() {
         location: { lat, lon },
         clientReportId,
       });
+      void recordNotification({
+        eventKey: `report:${response.report.id}`,
+        category: "INCIDENT",
+        title: "Signalement envoyé",
+        message: "Votre signalement a été transmis et attend sa vérification.",
+        target: { screen: "incident", incidentId: response.incident.id },
+      }).catch((cause: unknown) => {
+        Alert.alert(
+          "Notification non enregistrée",
+          cause instanceof Error ? cause.message : "Le signalement est envoyé, mais sa notification locale n’a pas été enregistrée.",
+        );
+      });
       router.replace({
         pathname: "/report-sent",
         params: {
@@ -104,7 +117,7 @@ export default function ReportReviewScreen() {
               },
             })}
           />
-          <TomTomMapProvider center={center} variant="report" height={142} showPin />
+          <OpenFreeMapMapProvider center={center} variant="report" height={142} showPin />
         </AppCard>
         <AppBanner
           tone="info"

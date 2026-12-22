@@ -73,7 +73,8 @@ export default function HistoryDetailScreen() {
   }
 
   const interrupted = trip.status === "INTERROMPU";
-  const statusTone = interrupted ? "warning" : "success";
+  const expired = trip.status === "EXPIRE";
+  const statusTone = interrupted || expired ? "warning" : "success";
 
   return (
     <AppScreen>
@@ -91,6 +92,9 @@ export default function HistoryDetailScreen() {
         {params.demo === "expired" ? (
           <AppBanner title="Trajet expiré" message="Ce résumé n’est plus disponible pour la reprise de navigation." />
         ) : null}
+        {expired ? (
+          <AppBanner title="Reprise expirée" message="La période de reprise de ce trajet est dépassée." />
+        ) : null}
         <AppCard>
           <View style={styles.row}>
             <AppText style={styles.flex}>{trip.date}</AppText>
@@ -105,7 +109,7 @@ export default function HistoryDetailScreen() {
           <Metric icon={<IconRoute size={16} color={colors.primary} />} value={trip.kilometers === "—" ? "—" : `${trip.kilometers} km`} label="Distance prévue" />
           <Metric icon={<IconClock size={16} color={colors.primary} />} value={`${trip.minutes} min`} label="Durée effective" />
           <Metric icon={<IconClock size={16} color={colors.primary} />} value={trip.departure} label="Départ" />
-          <Metric icon={<IconFlag size={16} color={colors.primary} />} value={trip.arrival} label={interrupted ? "Interruption" : "Fin"} />
+          <Metric icon={<IconFlag size={16} color={colors.primary} />} value={trip.arrival} label={expired ? "Expiration" : interrupted ? "Interruption" : "Fin"} />
         </View>
       </ScrollView>
       <View style={styles.footer}>

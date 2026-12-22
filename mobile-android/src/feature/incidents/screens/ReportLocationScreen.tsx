@@ -6,7 +6,7 @@ import { AppBanner, AppButton, AppHeader, AppScreen, AppText, ButtonLabel } from
 import { spacing, typography, useTheme } from "@/src/core/theme";
 import { useNetworkStatus } from "@/src/core/network/useNetworkStatus";
 import { getForegroundLocation } from "@/src/core/location/foregroundLocation";
-import { TomTomMapProvider } from "@/src/feature/map/components/MapProvider";
+import { OpenFreeMapMapProvider } from "@/src/feature/map/components/MapProvider";
 
 export default function ReportLocationScreen() {
   const params = useLocalSearchParams<{ demo?: string; category?: string; description?: string; severity?: string; lat?: string; lon?: string }>();
@@ -85,7 +85,7 @@ export default function ReportLocationScreen() {
         ) : (
           <>
             <AppText variant="muted">Déplacez la carte pour placer le repère.</AppText>
-            <TomTomMapProvider
+            <OpenFreeMapMapProvider
               center={center}
               height={mode === "normal" ? 420 : 350}
               onMapPress={(coordinate) => {

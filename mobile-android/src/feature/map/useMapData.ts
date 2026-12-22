@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Coordinate, type Incident, type TrafficSegment } from "@/src/core/api";
-import { getForegroundLocation } from "@/src/core/location/foregroundLocation";
+import { getForegroundLocation, requestForegroundLocation } from "@/src/core/location/foregroundLocation";
 
 const CITY_CENTER: Coordinate = { lat: -18.8792, lon: 47.5079 };
 
@@ -12,7 +12,7 @@ export function useMapData() {
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<boolean> => {
     setLoading(true);
     setMessage(null);
     try {
@@ -22,7 +22,7 @@ export function useMapData() {
         setMessage("Position indisponible. Autorisez la localisation pour afficher le trafic à proximité.");
         setTraffic([]);
         setIncidents([]);
-        return;
+        return false;
       }
 
       setCenter(location.coordinate);
@@ -33,7 +33,10 @@ export function useMapData() {
       ]);
 
       if (trafficResult.status === "fulfilled") {
-        setTraffic(trafficResult.value.segments);
+        const now = Date.now();
+        setTraffic(trafficResult.value.segments.filter(
+          (segment) => Date.parse(segment.validUntil) > now,
+        ));
       } else {
         setTraffic([]);
       }
@@ -47,12 +50,32 @@ export function useMapData() {
       } else if (trafficResult.value.status === "DONNEES_INSUFFISANTES") {
         setMessage("Données de trafic insuffisantes dans cette zone.");
       }
+      return true;
     } catch (error) {
       setTraffic([]);
       setIncidents([]);
       setMessage(error instanceof Error ? error.message : "La position est indisponible.");
+      return false;
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  const recenter = useCallback(async (): Promise<boolean> => {
+    try {
+      const location = await requestForegroundLocation();
+      if (!location.granted) {
+        setHasPosition(false);
+        setMessage("Position indisponible. Autorisez la localisation pour recentrer la carte.");
+        return false;
+      }
+      setCenter(location.coordinate);
+      setHasPosition(true);
+      setMessage(null);
+      return true;
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "La position est indisponible.");
+      return false;
     }
   }, []);
 
@@ -63,5 +86,5 @@ export function useMapData() {
     return () => clearTimeout(task);
   }, [refresh]);
 
-  return { center, traffic, incidents, message, loading, hasPosition, refresh };
+  return { center, traffic, incidents, message, loading, hasPosition, refresh, recenter };
 }

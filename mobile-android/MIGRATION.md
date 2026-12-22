@@ -107,10 +107,13 @@ Aucun suivi en arrière-plan n'est prévu.
    `historique.css` et `main-app.tsx` sont consolidées sous `src/core/theme` avec
    clair/sombre, couleurs, typographies Inter/Poppins, rayons et espacements.
    Les écrans ne contiendront pas de couleurs littérales.
-4. **Carte réelle (phase d’intégration)** — `TomTomMapProvider` affiche les
-   tuiles raster TomTom dans un WebView Leaflet et superpose trafic, incidents
-   et itinéraires. Les 20 fonds Builder.io dans `assets/maps/` sont conservés
-   comme références de la maquette, mais ne servent plus de carte active.
+4. **Carte réelle** — `OpenFreeMapMapProvider` affiche le style vectoriel
+   OpenFreeMap `positron` avec le bundle classique MapLibre GL JS 4.7.1 dans
+   une WebView Android accélérée matériellement, et superpose trafic, incidents,
+   position et itinéraires. Le bundle classique prend en charge les WebView
+   sans modules ES et les appareils limités à WebGL 1. Le style peut être
+   remplacé avec `EXPO_PUBLIC_MAP_STYLE_URL`. MapLibre et les tuiles OpenFreeMap
+   sont chargés en ligne.
 5. **Routes natives** — les faux changements d'écran via `useState` sont
    remplacés par Expo Router ; l'état local reste réservé aux variantes d'un
    même écran (chargement, erreur, filtres, confirmation).
@@ -142,10 +145,11 @@ Aucun suivi en arrière-plan n'est prévu.
 - Le bouton « Voir le signalement » après envoi réinitialise actuellement le
   formulaire ; aucun écran de détail de ce signalement n'est fourni. Le bouton
   de confirmation de localisation est désactivé si la carte est indisponible.
-- Les données de trafic et routes sont explicitement simulées. Les valeurs
-  « fluide » des exemples ne sont pas un état inconnu ; toute variante
-  réellement inconnue doit rester « Inconnu », « Trafic indisponible » ou
-  « Données insuffisantes », jamais être présentée comme fluide.
+- Les données de trafic disponibles, y compris les agrégats de simulation du
+  backend, sont affichées et utilisées pour l'estimation des itinéraires. Les
+  interfaces n'exposent pas de libellé de simulation; si aucune donnée n'est
+  disponible, elles indiquent « Trafic non disponible » ou « Données
+  insuffisantes » et n'inventent pas un état fluide.
 - Les règles vie privée sont cohérentes avec les maquettes consultées :
   consentement statistique facultatif séparé de la localisation ; aucune
   coordonnée GPS affichée ; aucun tracé brut dans le résumé ou dans un trajet
@@ -157,8 +161,8 @@ Aucun suivi en arrière-plan n'est prévu.
 Le README de la maquette indique 15 images, mais 20 références à des URL
 `api.builder.io/.../TEMP/...` sont présentes dans les quatre fichiers d'écran.
 Les 20 images ont été téléchargées dans `assets/maps/` pour préserver les
-références originales. La carte en production est désormais fournie par
-TomTom ; les captures Builder.io ne sont pas utilisées comme carte active.
+références originales. La carte active est fournie par OpenFreeMap ; les
+captures Builder.io ne sont pas utilisées comme carte active.
 
 | Source | Clés et identifiants TEMP | Fichiers locaux |
 |---|---|
@@ -177,22 +181,34 @@ TomTom ; les captures Builder.io ne sont pas utilisées comme carte active.
 | `signalement/SignalementApp.tsx` | Formulaire, choix de position, récapitulatif et confirmation → `app/report*.tsx` et `src/feature/incidents/screens/`. |
 | `historique/IncidentsScreen.tsx` | Liste et détail → `app/(tabs)/incidents.tsx`, `app/incident/[id].tsx` et `src/feature/incidents/screens/`. |
 | `historique/BottomNav.tsx` et `main-app.tsx` | Layout unique à cinq onglets → `app/(tabs)/_layout.tsx`. |
+| Notifications décrites dans la spécification UI/UX | `app/notifications.tsx` ; centre local avec état lu/non lu et navigation vers les éléments liés. |
 | Feuilles CSS et composants partagés | `src/core/theme/` et `src/core/ui/`. Données statiques sous `src/mocks/` et les mocks de feature. |
 | Sélecteur de démonstration | `app/dev-states.tsx` → `src/feature/development/screens/`, limité à `__DEV__`. |
 
 `app/` ne contient que les routes Expo Router, les layouts et des réexports
-minces ; les écrans sont rangés par feature. Les fonds locaux sont sélectionnés
-par `src/feature/map/components/MapProvider.tsx`, sans requête réseau.
+minces ; les écrans sont rangés par feature. `OpenFreeMapMapProvider` affiche
+le même style MapLibre que l'admin-web dans un WebView ; cette carte nécessite
+le réseau.
+
+Le fichier source OpenStreetMap `madagascar-261130.osm.pbf` est utilisé côté
+backend pour extraire le réseau routier d'Antananarivo vers
+`backend/data/antananarivo-roads.geojsonseq.gz`, puis l'importer dans PostGIS
+pour le routage. Il n'est pas embarqué dans l'application mobile ni utilisé
+comme serveur de tuiles. Le fond cartographique mobile et celui de l'admin-web
+proviennent du style distant OpenFreeMap.
 
 ## Intégration du logo et des services réels
 
 - Le logo officiel fourni est intégré sous `assets/branding/ambotaka-logo.png`
   et configuré pour le splash ainsi que les icônes Android.
-- `TomTomMapProvider` rend la carte TomTom interactive (Leaflet dans un
-  WebView), sans géocodeur ni fournisseur de carte additionnel. Les tuiles,
-  Leaflet et les données API nécessitent une connexion ; la clé TomTom et
-  `EXPO_PUBLIC_API_URL` sont lues depuis l'environnement Expo, sans valeur
-  sensible documentée ici.
+- `OpenFreeMapMapProvider` rend la carte interactive avec MapLibre GL JS dans
+  un WebView et le style OpenFreeMap partagé avec l'admin-web. Le fond de carte
+  nécessite une connexion internet ; `EXPO_PUBLIC_MAP_STYLE_URL` permet de
+  choisir un autre style. Le bundle MapLibre classique est utilisé pour la
+  compatibilité des WebView Android ; un indicateur de chargement et un état
+  explicite d'indisponibilité sont affichés en cas d'échec. Le PBF sert
+  uniquement à l'extraction du réseau routier du backend et n'est pas distribué
+  dans l'APK.
 - Le client typé centralisé dans `src/core/api/` utilise les routes backend
   sous `/api/v1` et un `X-Installation-Id` UUID persistant. Les recherches de
   lieux et itinéraires, le trafic, les incidents, les signalements, les
@@ -210,22 +226,46 @@ par `src/feature/map/components/MapProvider.tsx`, sans requête réseau.
   catégorie/gravité choisie est conservée dans la description transmise ; les
   incidents venant du backend affichent « Gravité non fournie » et ne peuvent
   pas être filtrés par gravité.
-- Le backend n'a pas répondu au contrôle de santé effectué précédemment. La
-  compilation et le bundle Android vérifient l'app, mais ne prouvent pas la
-  disponibilité des services distants ni la validité des droits TomTom en
-  production.
+- La disponibilité du backend, des services TomTom de géocodage/routage et du
+  fond OpenFreeMap doit être surveillée dans l'environnement de déploiement ;
+  les contrôles statiques ne les garantissent pas.
 - La progression de navigation utilise les étapes renvoyées par le backend.
   Les seuils de proximité GPS du client (35 m à l'arrivée, 45 m à une étape)
   restent à calibrer sur le terrain ; Expo n'active aucun suivi en arrière-plan.
 
+## Vérification de conformité UI/UX
+
+Comparaison effectuée avec `ambotaka-ui-ux-description.md` le 21 décembre 2026.
+
+- Les couleurs d'action et de trafic clair/sombre suivent les valeurs de la
+  proposition visuelle. Le sélecteur de détails de circulation expose les
+  niveaux réduit, intermédiaire et développé.
+- L'onboarding n'est présenté qu'au premier démarrage après enregistrement
+  local de la configuration ; le splash redirige ensuite vers la carte.
+- Les destinations recherchées sont mémorisées localement (cinq entrées).
+  L'écran d'itinéraires indique explicitement l'indisponibilité du réseau.
+- La navigation active affiche l'heure d'arrivée estimée et une commande de
+  recentrage. Les recommandations périmées ne sont pas acceptables et leur
+  expiration est présentée. Une reprise de trajet interrompu est limitée à
+  24 heures ; seuls les résumés marqués « Expiré » sont purgés après 30 jours.
+- Le centre de notifications conserve sur l'appareil les événements issus des
+  actions réellement effectuées (signalements/réponses, recommandations,
+  trajets et confidentialité), permet de les marquer comme lus et ouvre l'écran
+  associé. Le backend ne fournit pas de fil de notifications ni de notifications
+  push : les événements ne sont donc pas synchronisés entre appareils.
+- La recherche offre le choix d'un point sur la carte. Le point peut recevoir
+  un nom facultatif et est conservé dans les destinations récentes.
+- L'application est utilisée sans compte conducteur. Les paramètres du
+  terminal et les notifications locales sont liés à l'installation; aucune
+  synchronisation de compte entre appareils n'est proposée.
+
 ## Vérification courante
 
-- `npm run typecheck`, `npm run lint` et `npx expo install --check` passent
-  depuis `mobile-android`.
-- L'export Android avec `npx expo export --platform android` est lancé dans un
-  répertoire temporaire ; résultat à confirmer après fin de Metro.
-- L'essai sur un appareil/Expo Go, la disponibilité du backend, les permissions
-  réelles, les interactions de carte et le clavier restent à vérifier.
-- Les parcours de profil, historique et navigation affichent des erreurs
-  explicites en cas d'indisponibilité ; aucune donnée fictive n'est présentée
-  comme venant du serveur.
+- `npm run typecheck` et `npm run lint` passent depuis `mobile-android` après
+  les corrections de conformité.
+- `npm run build` passe depuis `backend`.
+- L'utilisateur a confirmé que l'application fonctionne sur son appareil.
+- La disponibilité des API, le rendu des tuiles, les permissions système et
+  les interactions de carte restent dépendants d'un essai sur appareil et de
+  la configuration de déploiement. Aucun nouvel export Android n'a été exécuté
+  pendant cette vérification.

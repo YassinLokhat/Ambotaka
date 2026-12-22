@@ -7,6 +7,7 @@ import { AppBanner, AppButton, AppCard, AppScreen, AppText, ButtonLabel } from "
 import { spacing, typography, useTheme } from "@/src/core/theme";
 import { requestForegroundLocation } from "@/src/core/location/foregroundLocation";
 import { STATISTICS_POLICY_VERSION } from "@/src/feature/privacy/constants";
+import { markOnboardingComplete } from "@/src/feature/onboarding/onboardingState";
 
 export default function PermissionsScreen() {
   const router = useRouter();
@@ -16,7 +17,29 @@ export default function PermissionsScreen() {
   const [consentLoaded, setConsentLoaded] = useState(false);
   const [consentSaving, setConsentSaving] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
   const { colors } = useTheme();
+
+  const finishOnboarding = async () => {
+    setFinishing(true);
+    try {
+      await markOnboardingComplete();
+      router.replace("/(tabs)/map");
+    } catch (cause) {
+      Alert.alert(
+        "Configuration non enregistrée",
+        cause instanceof Error
+          ? `L’application peut continuer, mais l’onboarding pourrait réapparaître au prochain démarrage. ${cause.message}`
+          : "L’application peut continuer, mais l’onboarding pourrait réapparaître au prochain démarrage.",
+        [
+          { text: "Réessayer", onPress: () => void finishOnboarding() },
+          { text: "Continuer", onPress: () => router.replace("/(tabs)/map") },
+        ],
+      );
+    } finally {
+      setFinishing(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -53,7 +76,7 @@ export default function PermissionsScreen() {
     try {
       const result = await requestForegroundLocation();
       if (result.granted) {
-        router.replace("/(tabs)/map");
+        await finishOnboarding();
       } else {
         router.push("/(onboarding)/permissions?demo=denied");
       }
@@ -116,12 +139,14 @@ export default function PermissionsScreen() {
       {denied ? (
         <>
           <AppButton variant="outline" onPress={() => void Linking.openSettings()}>Ouvrir les réglages Android</AppButton>
-          <AppButton onPress={() => router.replace("/(tabs)/map")}><ButtonLabel>Continuer vers la carte</ButtonLabel></AppButton>
+          <AppButton disabled={finishing} onPress={() => void finishOnboarding()}>
+            <ButtonLabel>{finishing ? "Enregistrement…" : "Continuer vers la carte"}</ButtonLabel>
+          </AppButton>
         </>
       ) : (
         <>
-          <AppButton onPress={() => void requestLocation()}><ButtonLabel>Autoriser la localisation</ButtonLabel></AppButton>
-          <AppButton variant="quiet" onPress={() => router.replace("/(tabs)/map")}>
+          <AppButton disabled={finishing} onPress={() => void requestLocation()}><ButtonLabel>{finishing ? "Enregistrement…" : "Autoriser la localisation"}</ButtonLabel></AppButton>
+          <AppButton disabled={finishing} variant="quiet" onPress={() => void finishOnboarding()}>
             <AppText style={{ color: colors.primary, fontFamily: typography.semibold }}>Continuer sans localisation</AppText>
           </AppButton>
         </>

@@ -17,6 +17,7 @@ import { ApiError, api, type FeedbackCategory } from "@/src/core/api";
 import { useNetworkStatus } from "@/src/core/network/useNetworkStatus";
 import { clearTripHistory } from "@/src/feature/navigation/tripStore";
 import { STATISTICS_POLICY_VERSION } from "@/src/feature/privacy/constants";
+import { recordNotification } from "@/src/feature/notifications/notificationStore";
 
 const deletionOptions = [
   { value: "GPS_OBSERVATIONS", label: "Observations de trafic" },
@@ -54,7 +55,6 @@ export default function ProfileScreen() {
   const [deletionKey, setDeletionKey] = useState(() => Crypto.randomUUID());
   const [deletionSending, setDeletionSending] = useState(false);
   const [deletionError, setDeletionError] = useState<string | null>(null);
-
   useEffect(() => {
     let active = true;
     const loadConsent = async () => {
@@ -143,6 +143,17 @@ export default function ProfileScreen() {
     try {
       const result = await api.createDeletionRequest(deletionKey, selectedDeletionTypes);
       setDeletionRequests((requests) => [result.request, ...requests.filter((request) => request.id !== result.request.id)]);
+      void recordNotification({
+        eventKey: `privacy-deletion:${result.request.id}`,
+        category: "PRIVACY",
+        title: "Demande de suppression créée",
+        message: "Le suivi de votre demande est disponible dans votre profil.",
+        target: { screen: "profile" },
+      }).catch((cause: unknown) => {
+        setScreenError(cause instanceof Error
+          ? `Demande créée, mais notification non enregistrée : ${cause.message}`
+          : "Demande créée, mais la notification n’a pas pu être enregistrée.");
+      });
       setDeletionOpen(false);
     } catch (cause) {
       setDeletionError(cause instanceof ApiError ? cause.message : "La demande de suppression n’a pas pu être transmise.");
@@ -177,6 +188,13 @@ export default function ProfileScreen() {
       </View>
       {screenError ? <AppBanner tone="danger" title="Action impossible" message={screenError} /> : null}
       {isOffline ? <AppBanner title="Vous êtes hors connexion" message="Les préférences nécessitent une connexion au serveur." /> : null}
+
+      <AppCard>
+        <AppText variant="title">Mode invité</AppText>
+        <AppText variant="muted">
+          Aucun compte n’est nécessaire. Vos historiques et notifications restent enregistrés sur cet appareil.
+        </AppText>
+      </AppCard>
 
       <AppCard>
         <View style={styles.row}>

@@ -80,10 +80,6 @@ export function scoreRoutes(
     if (criteria.congestion >= 75) explanation.push('congestion limitée');
     if (criteria.distance >= 75) explanation.push('distance contenue');
     if (criteria.reliability >= 60) explanation.push('données relativement fiables');
-    if (candidate.estimation.trafficDataMode === 'SIMULE') {
-      explanation.push('trafic simulé pour la démonstration');
-    }
-
     return { route: candidate.route, estimation: candidate.estimation, total, criteria, blocked, explanation };
   });
 }

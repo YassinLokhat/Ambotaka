@@ -67,6 +67,19 @@ d('Estimation par profils historiques (PostgreSQL/PostGIS)', () => {
     }
   }
 
+  async function seedSimulatedTraffic(ids: string[]): Promise<void> {
+    for (const id of ids) {
+      await db.query(
+        `INSERT INTO traffic_statistics
+           (segment_id, direction, window_start, window_end, mean_speed_kph, median_speed_kph,
+            sample_count, contributor_count, confidence, state, source, simulated, valid_until)
+         VALUES ($1, 1, now() - interval '5 minutes', now(), 8, 8, 0, 0, 0.95,
+            'CONGESTIONNE', 'SIMULATED', true, now() + interval '10 minutes')`,
+        [id],
+      );
+    }
+  }
+
   beforeAll(async () => {
     const mod = await Test.createTestingModule({
       imports: [
@@ -133,6 +146,22 @@ d('Estimation par profils historiques (PostgreSQL/PostGIS)', () => {
     expect(r.trafficDataMode).toBe('REEL');
     expect(r.reasons[0].kind).toBe('TRAFFIC');
     expect(r.reasons.some((x: any) => x.kind === 'PROFILE')).toBe(false);
+  });
+
+  it('utilise les agrégats de trafic disponibles pour estimer les itinéraires', async () => {
+    const ids = await seedSegments(47.52);
+    await seedSimulatedTraffic(ids);
+    const res = await api().post('/routes/search').send({ origin: position, destination }).expect(200);
+    const cur = res.body.routes.find((r: any) => r.id === 'cur');
+    expect(cur).toMatchObject({
+      estimationSource: 'TRAFIC_RECENT',
+      dataInsufficient: false,
+      trafficDataMode: 'SIMULE',
+    });
+    expect(cur.estimatedDurationSeconds).toBeGreaterThan(cur.durationSeconds);
+    expect(cur.simulatedDelaySeconds).toBeGreaterThan(0);
+    expect(JSON.stringify(cur.explanation)).not.toMatch(/simul|démonstr|demonstr/i);
+    expect(JSON.stringify(cur.evidence.map((item: { label: string }) => item.label))).not.toMatch(/simul|démonstr|demonstr/i);
   });
 
   it('ignore un profil sous le seuil de confiance ou d’échantillons (RM-25/30)', async () => {

@@ -27,11 +27,13 @@ function NavigationRoot() {
         <Stack.Screen name="(onboarding)" options={{ gestureEnabled: false }} />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="destination" />
+        <Stack.Screen name="destination-map" />
         <Stack.Screen name="routes" />
         <Stack.Screen name="navigation" />
         <Stack.Screen name="navigation-interrupted" />
         <Stack.Screen name="reroute" />
         <Stack.Screen name="trip-summary" />
+        <Stack.Screen name="notifications" />
         <Stack.Screen name="report" />
         <Stack.Screen name="report-location" />
         <Stack.Screen name="report-review" />

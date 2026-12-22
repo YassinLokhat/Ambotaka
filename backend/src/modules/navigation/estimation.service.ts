@@ -28,8 +28,7 @@ WITH r AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g),
          AND confidence >= $2
          -- RM-24 : fenêtre de calcul de 5 minutes.
          AND window_end - window_start = interval '5 minutes'
-         -- RM-24 : au moins 5 observations. La simulation est exemptée : elle porte sample_count=0
-         -- par construction et reste identifiée par simulated=true.
+         -- Les agrégats simulés ont sample_count=0 ; les agrégats réels exigent 5 observations.
          AND (simulated = true OR sample_count >= 5)
        ORDER BY segment_id, direction, simulated ASC, window_start DESC
      )
@@ -95,12 +94,15 @@ export class EstimationService {
     // Sans vitesse libre de référence, un agrégat ne permet pas de chiffrer un retard : il ne doit pas
     // masquer le repli vers un profil ni faire croire à une estimation trafic exploitable.
     const trafficRows = traffic.rows.filter((r) =>
-      r.free_flow_kph != null && r.free_flow_kph > 0 && directionMatches(r.direction, r.seg_az, r.route_az));
+      r.free_flow_kph != null
+      && r.free_flow_kph > 0
+      && directionMatches(r.direction, r.seg_az, r.route_az));
     const trafficSegments = new Set(trafficRows.map((r) => r.segment_id));
     let trafficDelay = 0, trafficLen = 0, trafficDelayW = 0, trafficDelayConf = 0, trafficLenConf = 0;
-    let trafficSpeedW = 0, realTrafficLen = 0, simulatedTrafficLen = 0;
+    let realTrafficLen = 0, simulatedTrafficLen = 0;
     let realDelay = 0, simulatedDelay = 0;
     let realDelayConf = 0, simulatedDelayConf = 0;
+    let simulatedSpeedW = 0;
     const congestionSegments = trafficRows.filter((r) => r.state === 'CONGESTIONNE').length;
     for (const row of trafficRows) {
       const d = trafficDelaySeconds(row, routeAvgKph);
@@ -109,9 +111,10 @@ export class EstimationService {
       if (row.simulated) simulatedTrafficLen += row.seg_len;
       else realTrafficLen += row.seg_len;
       if (d > 0) {
-        trafficDelay += d; trafficDelayW += d; trafficDelayConf += d * row.confidence; trafficSpeedW += d * row.mean_speed_kph;
+        trafficDelay += d; trafficDelayW += d; trafficDelayConf += d * row.confidence;
         if (row.simulated) {
           simulatedDelay += d; simulatedDelayConf += d * row.confidence;
+          simulatedSpeedW += d * row.mean_speed_kph;
         } else {
           realDelay += d; realDelayConf += d * row.confidence;
         }
@@ -157,17 +160,12 @@ export class EstimationService {
       });
     }
     if (simulatedDelay > 0) {
-      const simulatedRows = trafficRows.filter((r) => r.simulated);
-      const simulatedLength = simulatedRows.reduce((sum, r) => sum + r.seg_len, 0);
-      const simulatedSpeedW = simulatedRows.reduce((sum, r) => {
-        const d = trafficDelaySeconds(r, routeAvgKph);
-        return sum + (d > 0 ? d * r.mean_speed_kph : 0);
-      }, 0);
       evidence.push({
-        kind: 'TRAFFIC', delaySeconds: simulatedDelay,
-        confidence: round2(simulatedDelay > 0 ? simulatedDelayConf / simulatedDelay : trafficConfidence),
+        kind: 'TRAFFIC',
+        delaySeconds: simulatedDelay,
+        confidence: round2(simulatedDelayConf / simulatedDelay),
         simulated: true,
-        label: `Ralentissements simulés pour la démonstration sur ${(simulatedLength / 1000).toFixed(1)} km (environ ${Math.round(simulatedSpeedW / simulatedDelay)} km/h)`,
+        label: `Ralentissements estimés sur ${(simulatedTrafficLen / 1000).toFixed(1)} km (environ ${Math.round(simulatedSpeedW / simulatedDelay)} km/h)`,
       });
     }
     if (profileDelay > 0) {
@@ -214,9 +212,9 @@ export class EstimationService {
 
 function trafficMode(rows: TrafficDbRow[]): TrafficDataMode {
   if (!rows.length) return 'AUCUNE';
-  const sim = rows.some((r) => r.simulated);
-  const real = rows.some((r) => !r.simulated);
-  return sim && real ? 'MIXTE' : sim ? 'SIMULE' : 'REEL';
+  const simulated = rows.some((row) => row.simulated);
+  const real = rows.some((row) => !row.simulated);
+  return simulated && real ? 'MIXTE' : simulated ? 'SIMULE' : 'REEL';
 }
 
 function referenceEstimation(route: RouteResult): RouteEstimation {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,6 +15,7 @@ import { AppBanner, AppButton, AppHeader, AppPill, AppScreen, AppText } from "@/
 import { spacing, typography, useTheme } from "@/src/core/theme";
 import { useNetworkStatus } from "@/src/core/network/useNetworkStatus";
 import { ApiError, api, type Place } from "@/src/core/api";
+import { listRecentDestinations, rememberDestination } from "@/src/feature/navigation/recentDestinations";
 
 export default function DestinationScreen() {
   const router = useRouter();
@@ -22,17 +24,40 @@ export default function DestinationScreen() {
   const { colors } = useTheme();
   const [query, setQuery] = useState(params.demo === "typing" ? "Ano" : params.query ?? "");
   const [results, setResults] = useState<Place[]>([]);
+  const [recentPlaces, setRecentPlaces] = useState<Place[]>([]);
+  const [recentError, setRecentError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const offline = params.demo === "offline" || isOffline;
   const normalized = query.trim().toLocaleLowerCase("fr");
+
+  useEffect(() => {
+    let active = true;
+    void listRecentDestinations()
+      .then((places) => {
+        if (active) setRecentPlaces(places);
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setRecentError(cause instanceof Error
+            ? cause.message
+            : "Les destinations récentes n’ont pas pu être chargées.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     let active = true;
     const search = query.trim();
-    if (offline || search.length < 2) return () => {
-      active = false;
-    };
+    if (offline || search.length < 2) {
+      return () => {
+        active = false;
+      };
+    }
     const resetTimer = setTimeout(() => {
       setLoading(true);
       setResults([]);
@@ -59,14 +84,33 @@ export default function DestinationScreen() {
     };
   }, [offline, query, retry]);
 
-  const pick = (place: Place) => router.push({
-    pathname: "/routes",
-    params: {
-      place: place.name,
-      destinationLat: String(place.lat),
-      destinationLon: String(place.lon),
-    },
-  });
+  const pick = (place: Place) => {
+    const openRoute = () => router.push({
+      pathname: "/routes",
+      params: {
+        place: place.name,
+        destinationLat: String(place.lat),
+        destinationLon: String(place.lon),
+      },
+    });
+    void rememberDestination(place)
+      .then(() => {
+        setRecentPlaces((recent) => [place, ...recent.filter((item) => item.id !== place.id)].slice(0, 5));
+        openRoute();
+      })
+      .catch((cause: unknown) => {
+        Alert.alert(
+          "Destination non enregistrée",
+          cause instanceof Error
+            ? `${cause.message} Vous pouvez tout de même continuer.`
+            : "La destination récente n’a pas pu être enregistrée. Vous pouvez tout de même continuer.",
+          [
+            { text: "Annuler", style: "cancel" },
+            { text: "Continuer", onPress: openRoute },
+          ],
+        );
+      });
+  };
 
   return (
     <AppScreen>
@@ -78,7 +122,14 @@ export default function DestinationScreen() {
             <TextInput
               accessibilityLabel="Rechercher une destination"
               autoFocus
-              onChangeText={setQuery}
+              onChangeText={(value) => {
+                setQuery(value);
+                if (value.trim().length < 2) {
+                  setError(null);
+                  setLoading(false);
+                  setResults([]);
+                }
+              }}
               placeholder="Où souhaitez-vous aller ?"
               placeholderTextColor={colors.muted}
               returnKeyType="search"
@@ -94,22 +145,52 @@ export default function DestinationScreen() {
           {offline ? (
             <AppBanner title="Vous êtes hors connexion" message="La recherche en ligne n’est pas disponible." />
           ) : null}
+          {recentError && !normalized ? (
+            <AppBanner tone="danger" title="Destinations récentes indisponibles" message={recentError} />
+          ) : null}
+          {!normalized ? (
+            <AppButton
+              variant="outline"
+              onPress={() => router.push("/destination-map")}
+            >
+              Choisir un point sur la carte
+            </AppButton>
+          ) : null}
           {(!offline && normalized.length >= 2 && loading) || params.demo === "loading" ? (
             <View style={styles.state}>
               <AppPill>Recherche en cours…</AppPill>
               <AppText variant="muted" style={styles.center}>Les suggestions s’afficheront dès qu’elles seront disponibles.</AppText>
             </View>
+          ) : normalized.length === 0 ? (
+            <>
+              <AppText variant="label">DESTINATIONS RÉCENTES</AppText>
+              {recentPlaces.length ? recentPlaces.map((place) => (
+                <PlaceRow
+                  key={place.id}
+                  title={place.name}
+                  subtitle={place.address}
+                  recent
+                  onPress={() => pick(place)}
+                />
+              )) : (
+                <View style={styles.state}>
+                  <AppText variant="muted" style={styles.center}>
+                    Vos destinations sélectionnées apparaîtront ici.
+                  </AppText>
+                </View>
+              )}
+            </>
+          ) : offline ? (
+            <>
+              <AppText variant="title">Recherche indisponible</AppText>
+              <AppText variant="muted" style={styles.center}>La recherche de destinations nécessite une connexion.</AppText>
+            </>
           ) : error ? (
             <View style={styles.state}>
               <AppText variant="title">Recherche indisponible</AppText>
               <AppText variant="muted" style={styles.center}>{error}</AppText>
               <AppButton variant="outline" onPress={() => setRetry((value) => value + 1)}>Réessayer</AppButton>
             </View>
-          ) : offline ? (
-            <>
-              <AppText variant="title">Recherche indisponible</AppText>
-              <AppText variant="muted" style={styles.center}>La recherche de destinations nécessite une connexion.</AppText>
-            </>
           ) : normalized.length < 2 ? (
             <View style={styles.state}>
               <AppText variant="muted" style={styles.center}>Saisissez au moins deux caractères pour rechercher un lieu.</AppText>
@@ -122,7 +203,7 @@ export default function DestinationScreen() {
             </View>
           ) : (
             <>
-              <AppText variant="label">{normalized ? "SUGGESTIONS" : "DESTINATIONS RÉCENTES"}</AppText>
+              <AppText variant="label">SUGGESTIONS</AppText>
               {results.map((place) => (
                 <PlaceRow
                   key={place.id}

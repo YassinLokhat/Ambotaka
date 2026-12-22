@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, View } from "react-native";
-import { IconCheck } from "@tabler/icons-react-native";
+import { IconAlertTriangle, IconCheck } from "@tabler/icons-react-native";
 import { AppBanner, AppButton, AppCard, AppHeader, AppScreen, AppText, ButtonLabel } from "@/src/core/ui";
 import { spacing, typography, useTheme } from "@/src/core/theme";
 import { getLastTrip, getTripSummary, type TripSummary } from "@/src/feature/navigation/tripStore";
@@ -58,6 +58,7 @@ export default function TripSummaryScreen() {
   }, [params.tripId]);
 
   const interrupted = summary?.status === "INTERROMPU";
+  const expired = summary?.status === "EXPIRE";
   const distanceAvailable = Boolean(summary && summary.distanceMeters > 0);
 
   return (
@@ -68,12 +69,20 @@ export default function TripSummaryScreen() {
       ) : summary ? (
         <>
           <View style={styles.hero}>
-            <View style={[styles.check, { backgroundColor: colors.successSoft }]}>
-              <IconCheck size={23} color={colors.success} />
+            <View style={[styles.check, { backgroundColor: expired ? colors.warningSoft : colors.successSoft }]}>
+              {expired
+                ? <IconAlertTriangle size={23} color={colors.warning} />
+                : <IconCheck size={23} color={colors.success} />}
             </View>
-            <AppText variant="heading" style={styles.center}>{interrupted ? "Navigation interrompue" : "Trajet terminé"}</AppText>
+            <AppText variant="heading" style={styles.center}>
+              {expired ? "Période de reprise expirée" : interrupted ? "Navigation interrompue" : "Trajet terminé"}
+            </AppText>
             <AppText variant="muted" style={styles.center}>
-              {interrupted ? "Résumé du trajet jusqu’à son interruption." : `Destination : ${summary.destinationName}`}
+              {expired
+                ? "Ce trajet ne peut plus être repris."
+                : interrupted
+                  ? "Résumé du trajet jusqu’à son interruption."
+                  : `Destination : ${summary.destinationName}`}
             </AppText>
           </View>
           <AppBanner

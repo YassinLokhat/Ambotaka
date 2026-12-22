@@ -5,7 +5,7 @@ export type HistoryTrip = TripSummary & {
   to: string;
   date: string;
   dateLong: string;
-  statusLabel: "Terminé" | "Interrompu";
+  statusLabel: "Terminé" | "Interrompu" | "Expiré";
   minutes: number;
   kilometers: string;
   departure: string;
@@ -49,7 +49,11 @@ export function toHistoryTrip(summary: TripSummary): HistoryTrip {
     to: summary.destinationName || "Destination non conservée",
     date: date.short,
     dateLong: date.long,
-    statusLabel: summary.status === "TERMINE" ? "Terminé" : "Interrompu",
+    statusLabel: summary.status === "TERMINE"
+      ? "Terminé"
+      : summary.status === "EXPIRE"
+        ? "Expiré"
+        : "Interrompu",
     minutes: Math.round(durationSeconds / 60),
     kilometers: distanceMeters > 0
       ? (distanceMeters / 1000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })

@@ -6,8 +6,10 @@ const ACTIVE_TRIP_KEY = "ambotaka.active-trip.v1";
 const TRIP_HISTORY_KEY = "ambotaka.trip-history.v1";
 const LAST_TRIP_KEY = "ambotaka.last-trip.v1";
 const MAX_SAVED_TRIPS = 100;
+export const TRIP_RESUMPTION_WINDOW_MS = 24 * 60 * 60 * 1000;
+const EXPIRED_TRIP_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-export type TripStatus = "TERMINE" | "INTERROMPU";
+export type TripStatus = "TERMINE" | "INTERROMPU" | "EXPIRE";
 
 export type TripSummary = {
   id: string;
@@ -32,6 +34,26 @@ export type ActiveTrip = {
   startedAt: string;
   stepIndex: number;
 };
+
+export function canResumeTrip(trip: ActiveTrip, now: number = Date.now()): boolean {
+  const startedAt = Date.parse(trip.startedAt);
+  const age = now - startedAt;
+  return Number.isFinite(startedAt) && age >= 0 && age <= TRIP_RESUMPTION_WINDOW_MS;
+}
+
+function isTripSummary(value: unknown): value is TripSummary {
+  if (!value || typeof value !== "object") return false;
+  const trip = value as Partial<TripSummary>;
+  return typeof trip.id === "string"
+    && typeof trip.destinationName === "string"
+    && typeof trip.startedAt === "string"
+    && typeof trip.endedAt === "string"
+    && typeof trip.distanceMeters === "number"
+    && Number.isFinite(trip.distanceMeters)
+    && typeof trip.durationSeconds === "number"
+    && Number.isFinite(trip.durationSeconds)
+    && (trip.status === "TERMINE" || trip.status === "INTERROMPU" || trip.status === "EXPIRE");
+}
 
 export async function beginTrip(input: Omit<ActiveTrip, "id" | "sessionId" | "startedAt" | "stepIndex" | "recommendation">): Promise<ActiveTrip> {
   const trip: ActiveTrip = {
@@ -76,7 +98,23 @@ export async function updateActiveTrip(updates: Partial<Pick<ActiveTrip, "route"
 
 export async function listTripHistory(): Promise<TripSummary[]> {
   const saved = await AsyncStorage.getItem(TRIP_HISTORY_KEY);
-  return saved ? JSON.parse(saved) as TripSummary[] : [];
+  if (!saved) return [];
+  const parsed: unknown = JSON.parse(saved);
+  if (!Array.isArray(parsed) || !parsed.every(isTripSummary)) {
+    throw new Error("L’historique des trajets enregistré est illisible.");
+  }
+  const expiredCutoff = Date.now() - EXPIRED_TRIP_RETENTION_MS;
+  const retained = parsed.filter((trip) => {
+    const endedAt = Date.parse(trip.endedAt);
+    if (!Number.isFinite(endedAt)) {
+      throw new Error("Une date de trajet enregistrée est invalide.");
+    }
+    return trip.status !== "EXPIRE" || endedAt >= expiredCutoff;
+  });
+  if (retained.length !== parsed.length) {
+    await AsyncStorage.setItem(TRIP_HISTORY_KEY, JSON.stringify(retained));
+  }
+  return retained;
 }
 
 export async function finishTrip(status: TripStatus): Promise<TripSummary | null> {
@@ -101,7 +139,13 @@ export async function finishTrip(status: TripStatus): Promise<TripSummary | null
 
 export async function getLastTrip(): Promise<TripSummary | null> {
   const saved = await AsyncStorage.getItem(LAST_TRIP_KEY);
-  return saved ? JSON.parse(saved) as TripSummary : null;
+  if (!saved) return null;
+  const parsed: unknown = JSON.parse(saved);
+  if (!isTripSummary(parsed)) throw new Error("Le dernier trajet enregistré est illisible.");
+  const history = await listTripHistory();
+  if (history.some((trip) => trip.id === parsed.id)) return parsed;
+  await AsyncStorage.removeItem(LAST_TRIP_KEY);
+  return null;
 }
 
 export async function getTripSummary(id: string): Promise<TripSummary | null> {

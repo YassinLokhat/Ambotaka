@@ -4,13 +4,15 @@ import { useRouter } from "expo-router";
 import { IconAlertTriangle } from "@tabler/icons-react-native";
 import { AppBanner, AppButton, AppHeader, AppScreen, AppText, ButtonLabel } from "@/src/core/ui";
 import { spacing, useTheme } from "@/src/core/theme";
-import { finishTrip, getActiveTrip, type ActiveTrip } from "@/src/feature/navigation/tripStore";
-import { TomTomMapProvider } from "@/src/feature/map/components/MapProvider";
+import { canResumeTrip, finishTrip, getActiveTrip, type ActiveTrip } from "@/src/feature/navigation/tripStore";
+import { OpenFreeMapMapProvider } from "@/src/feature/map/components/MapProvider";
+import { recordNotification } from "@/src/feature/notifications/notificationStore";
 
 export default function NavigationInterruptedScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const [trip, setTrip] = useState<ActiveTrip | null>(null);
+  const [canResume, setCanResume] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -20,7 +22,10 @@ export default function NavigationInterruptedScreen() {
     const load = async () => {
       try {
         const activeTrip = await getActiveTrip();
-        if (active) setTrip(activeTrip);
+        if (active) {
+          setTrip(activeTrip);
+          setCanResume(activeTrip ? canResumeTrip(activeTrip) : false);
+        }
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Le trajet actif n’a pas pu être chargé.");
       } finally {
@@ -37,11 +42,24 @@ export default function NavigationInterruptedScreen() {
     setBusy(true);
     setError(null);
     try {
-      const summary = await finishTrip("INTERROMPU");
+      const resumable = trip ? canResumeTrip(trip) : false;
+      setCanResume(resumable);
+      const summary = await finishTrip(resumable ? "INTERROMPU" : "EXPIRE");
       if (!summary) {
         setError("Aucun trajet actif n’a été trouvé.");
         return;
       }
+      void recordNotification({
+        eventKey: `trip-finished:${summary.id}`,
+        category: "NAVIGATION",
+        title: resumable ? "Navigation interrompue" : "Trajet expiré",
+        message: resumable
+          ? `Le résumé de votre trajet vers ${summary.destinationName} est disponible.`
+          : `La période de reprise du trajet vers ${summary.destinationName} est dépassée.`,
+        target: { screen: "trip", tripId: summary.id },
+      }).catch((cause: unknown) => {
+        console.error("Impossible d’enregistrer la notification du trajet.", cause);
+      });
       if (newRoute) {
         router.replace("/destination");
       } else {
@@ -54,6 +72,15 @@ export default function NavigationInterruptedScreen() {
     }
   };
 
+  const resumeTrip = () => {
+    if (!trip || !canResumeTrip(trip)) {
+      setCanResume(false);
+      setError("La période de reprise de 24 heures est dépassée. Ce trajet ne peut plus être repris.");
+      return;
+    }
+    router.replace("/navigation");
+  };
+
   if (loading) {
     return <AppScreen><View style={styles.center}><AppText variant="muted">Vérification du trajet…</AppText></View></AppScreen>;
   }
@@ -62,14 +89,16 @@ export default function NavigationInterruptedScreen() {
     <AppScreen>
       <AppHeader title="Navigation interrompue" back />
       {trip ? (
-        <TomTomMapProvider center={trip.origin} route={trip.route.geometry.coordinates} variant="interrupted" height={320} />
+        <OpenFreeMapMapProvider center={trip.origin} route={trip.route.geometry.coordinates} variant="interrupted" height={320} />
       ) : null}
       <View style={styles.content}>
         <AppBanner
           tone="warning"
           title={trip ? "Guidage en pause" : "Aucun trajet actif"}
           message={trip
-            ? "Les instructions de manœuvre sont suspendues. Reprenez le guidage pour actualiser votre position."
+            ? canResume
+              ? "Les instructions de manœuvre sont suspendues. Reprenez le guidage pour actualiser votre position."
+              : "La période de reprise de 24 heures est dépassée. Vous ne pouvez plus reprendre ce trajet."
             : error ?? "Aucun trajet actif n’est disponible. Vous pouvez préparer un nouvel itinéraire."}
         />
         <View style={styles.icon}>
@@ -78,7 +107,9 @@ export default function NavigationInterruptedScreen() {
         {error && trip ? <AppBanner tone="danger" title="Action impossible" message={error} /> : null}
         {trip ? (
           <>
-            <AppButton onPress={() => router.back()}><ButtonLabel>Reprendre le guidage</ButtonLabel></AppButton>
+            {canResume ? (
+              <AppButton onPress={resumeTrip}><ButtonLabel>Reprendre le guidage</ButtonLabel></AppButton>
+            ) : null}
             <AppButton disabled={busy} variant="outline" onPress={() => void endTrip(false)}>
               {busy ? "Finalisation…" : "Terminer ce trajet"}
             </AppButton>

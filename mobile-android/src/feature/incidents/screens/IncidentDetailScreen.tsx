@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { IconAlertTriangle, IconCheck, IconCurrentLocation, IconX } from "@tabler/icons-react-native";
 import { AppBanner, AppButton, AppCard, AppPill, AppScreen, AppText, ButtonLabel, ThemeToggle } from "@/src/core/ui";
@@ -7,7 +7,8 @@ import { spacing, typography, useTheme } from "@/src/core/theme";
 import { useNetworkStatus } from "@/src/core/network/useNetworkStatus";
 import { ApiError, api, type Incident } from "@/src/core/api";
 import { readCachedIncidents } from "@/src/feature/incidents/incidentCache";
-import { TomTomMapProvider } from "@/src/feature/map/components/MapProvider";
+import { OpenFreeMapMapProvider } from "@/src/feature/map/components/MapProvider";
+import { recordNotification } from "@/src/feature/notifications/notificationStore";
 
 function incidentTitle(type: Incident["type"]): string {
   switch (type) {
@@ -154,6 +155,20 @@ export default function IncidentDetailScreen() {
     try {
       const result = await api.respondToIncident(incident.id, kind);
       setIncident(result.incident);
+      void recordNotification({
+        eventKey: `incident-response:${incident.id}`,
+        category: "INCIDENT",
+        title: kind === "CONFIRMATION" ? "Incident confirmé" : "Incident contesté",
+        message: kind === "CONFIRMATION"
+          ? "Votre confirmation a été enregistrée."
+          : "Votre contestation a été enregistrée.",
+        target: { screen: "incident", incidentId: incident.id },
+      }).catch((cause: unknown) => {
+        Alert.alert(
+          "Notification non enregistrée",
+          cause instanceof Error ? cause.message : "Votre réponse est enregistrée, mais sa notification locale n’a pas été conservée.",
+        );
+      });
     } catch (cause) {
       setResponseError(cause instanceof ApiError ? cause.message : "Votre réponse n’a pas pu être enregistrée.");
     } finally {
@@ -218,7 +233,7 @@ export default function IncidentDetailScreen() {
             <AppText variant="muted">La carte nécessite une connexion internet.</AppText>
           </AppCard>
         ) : (
-          <TomTomMapProvider center={center} variant="incident" height={185} showPin />
+          <OpenFreeMapMapProvider center={center} variant="incident" height={185} showPin />
         )}
         <AppCard>
           <AppText variant="label">Localisation</AppText>

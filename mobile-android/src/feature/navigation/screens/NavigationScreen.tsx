@@ -2,19 +2,35 @@ import { useCallback, useRef, useState } from "react";
 import * as Crypto from "expo-crypto";
 import * as Location from "expo-location";
 import { useFocusEffect, useRouter } from "expo-router";
-import { StyleSheet, View } from "react-native";
-import { IconCornerUpRight, IconRefresh } from "@tabler/icons-react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { IconCornerUpRight, IconCurrentLocation, IconRefresh } from "@tabler/icons-react-native";
 import { AppBanner, AppButton, AppCard, AppHeader, AppPill, AppScreen, AppText, ButtonLabel } from "@/src/core/ui";
 import { spacing, typography, useTheme } from "@/src/core/theme";
 import { ApiError, api, type Coordinate, type Recommendation } from "@/src/core/api";
-import { getActiveTrip, updateActiveTrip, finishTrip, type ActiveTrip } from "@/src/feature/navigation/tripStore";
+import { getActiveTrip, updateActiveTrip, finishTrip, type ActiveTrip, type TripSummary } from "@/src/feature/navigation/tripStore";
 import { requestForegroundLocation } from "@/src/core/location/foregroundLocation";
-import { TomTomMapProvider } from "@/src/feature/map/components/MapProvider";
+import { OpenFreeMapMapProvider } from "@/src/feature/map/components/MapProvider";
+import { isRecommendationCurrent } from "@/src/feature/navigation/recommendationUtils";
+import { recordNotification } from "@/src/feature/notifications/notificationStore";
 
 const OBSERVATION_INTERVAL_MS = 30_000;
 const RECOMMENDATION_INTERVAL_MS = 90_000;
 const ARRIVAL_RADIUS_METERS = 35;
 const STEP_RADIUS_METERS = 45;
+
+function notifyTrip(summary: TripSummary, status: "TERMINE" | "INTERROMPU" | "EXPIRE"): void {
+  void recordNotification({
+    eventKey: `trip-finished:${summary.id}`,
+    category: "NAVIGATION",
+    title: status === "TERMINE" ? "Trajet terminé" : status === "EXPIRE" ? "Trajet expiré" : "Navigation interrompue",
+    message: status === "TERMINE"
+      ? `Votre trajet vers ${summary.destinationName} est enregistré dans l’historique.`
+      : `Le résumé de votre trajet vers ${summary.destinationName} est disponible.`,
+    target: { screen: "trip", tripId: summary.id },
+  }).catch((cause: unknown) => {
+    console.error("Impossible d’enregistrer la notification du trajet.", cause);
+  });
+}
 
 function distanceMeters(from: Coordinate, to: Coordinate): number {
   const radians = (degrees: number) => degrees * Math.PI / 180;
@@ -73,6 +89,7 @@ export default function NavigationScreen() {
           finished.current = false;
           return;
         }
+        notifyTrip(summary, status);
         router.replace({ pathname: "/trip-summary", params: { tripId: summary.id } });
       } catch (cause) {
         setMessage(cause instanceof Error ? cause.message : "Le résumé du trajet n’a pas pu être enregistré.");
@@ -153,12 +170,25 @@ export default function NavigationScreen() {
           destination: activeTrip.destination,
           currentRoute: activeTrip.route.geometry.coordinates,
         }).then((result) => {
-          if (active && result.recommendation) {
+          if (active && result.recommendation && isRecommendationCurrent(result.recommendation)) {
             setRecommendation(result.recommendation);
             activeTripState = { ...activeTrip, recommendation: result.recommendation };
+            void recordNotification({
+              eventKey: `recommendation:${result.recommendation.id}`,
+              category: "RECOMMENDATION",
+              title: "Itinéraire alternatif disponible",
+              message: "Une alternative est proposée pendant votre navigation.",
+              target: { screen: "reroute" },
+            }).catch((cause: unknown) => {
+              if (active) setMessage(cause instanceof Error
+                ? `Une alternative est disponible, mais sa notification n’a pas été sauvegardée : ${cause.message}`
+                : "Une alternative est disponible, mais sa notification n’a pas été sauvegardée.");
+            });
             void updateActiveTrip({ recommendation: result.recommendation }).catch((cause: unknown) => {
               if (active) setMessage(cause instanceof Error ? cause.message : "La recommandation n’a pas pu être enregistrée.");
             });
+          } else if (active && result.recommendation) {
+            setMessage("Cette recommandation n’est plus à jour.");
           }
         }).catch((cause: unknown) => {
           if (active) setMessage(cause instanceof ApiError ? cause.message : "Les recommandations ne sont pas disponibles.");
@@ -179,7 +209,15 @@ export default function NavigationScreen() {
           return;
         }
         setTrip(activeTrip);
-        setRecommendation(activeTrip.recommendation);
+        if (activeTrip.recommendation && isRecommendationCurrent(activeTrip.recommendation)) {
+          setRecommendation(activeTrip.recommendation);
+        } else {
+          setRecommendation(null);
+          if (activeTrip.recommendation) {
+            setMessage("Cette recommandation n’est plus à jour.");
+            await updateActiveTrip({ recommendation: null });
+          }
+        }
         activeTripState = activeTrip;
         finished.current = false;
         setCurrentTime(Date.now());
@@ -245,6 +283,7 @@ export default function NavigationScreen() {
         finished.current = false;
         return;
       }
+      notifyTrip(summary, "INTERROMPU");
       router.replace({ pathname: "/trip-summary", params: { tripId: summary.id } });
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "Le trajet n’a pas pu être terminé.");
@@ -289,6 +328,12 @@ export default function NavigationScreen() {
   const remainingDuration = Number.isFinite(totalDuration) ? Math.max(0, totalDuration - elapsedDuration) : null;
   const mapCenter = position ?? trip.origin;
   const gpsImprecise = positionAccuracy !== null && positionAccuracy > 100;
+  const recommendationIsCurrent = recommendation !== null
+    && currentTime > 0
+    && isRecommendationCurrent(recommendation, currentTime);
+  const arrivalTime = remainingDuration !== null && remainingDuration > 0 && currentTime > 0
+    ? new Date(currentTime + remainingDuration * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+    : "Données insuffisantes";
 
   return (
     <AppScreen scroll contentStyle={styles.screen}>
@@ -305,20 +350,30 @@ export default function NavigationScreen() {
       ) : (
         <AppBanner tone="warning" title="Guidage indisponible" message="Aucune instruction de manœuvre n’a été fournie pour cet itinéraire." />
       )}
-      <TomTomMapProvider
-        center={mapCenter}
-        route={trip.route.geometry.coordinates}
-        variant="navigation"
-        showPin={Boolean(position)}
-        height={310}
-      />
+      <View style={styles.mapContainer}>
+        <OpenFreeMapMapProvider
+          center={mapCenter}
+          route={trip.route.geometry.coordinates}
+          variant="navigation"
+          showPin={Boolean(position)}
+          height={310}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Recentrer la carte sur ma position"
+          onPress={requestLocationAgain}
+          style={[styles.recenter, { backgroundColor: colors.surface }]}
+        >
+          <IconCurrentLocation size={21} color={colors.primary} />
+        </Pressable>
+      </View>
       {positionError ? (
         <AppBanner title="Suivi GPS indisponible" message={positionError} />
       ) : gpsImprecise ? (
         <AppBanner tone="warning" title="GPS imprécis" message="Le guidage continue avec une position approximative." />
       ) : null}
       {message ? <AppBanner tone="warning" title="Information de navigation" message={message} /> : null}
-      {recommendation ? (
+      {recommendationIsCurrent ? (
         <AppCard>
           <AppPill tone="success">ALTERNATIVE DISPONIBLE</AppPill>
           <AppText variant="title">Un itinéraire alternatif est proposé</AppText>
@@ -330,9 +385,13 @@ export default function NavigationScreen() {
           </AppButton>
         </AppCard>
       ) : null}
+      {recommendation && !recommendationIsCurrent ? (
+        <AppBanner tone="warning" title="Recommandation expirée" message="Cette recommandation n’est plus à jour." />
+      ) : null}
       <View style={styles.metrics}>
         <Metric value={formatDuration(remainingDuration ?? null)} label="Temps estimé restant" />
-        <Metric value={formatDistance(trip.route.distanceMeters)} label="Distance initiale" />
+        <Metric value={arrivalTime} label="Heure d’arrivée estimée" />
+        <Metric value={formatDistance(trip.route.distanceMeters)} label="Distance totale" />
         {positionAccuracy !== null ? <Metric value={`±${Math.round(positionAccuracy)} m`} label="Précision GPS" /> : null}
       </View>
       <View style={styles.row}>
@@ -363,6 +422,18 @@ const styles = StyleSheet.create({
   screen: { gap: spacing.md, padding: spacing.lg },
   center: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.xl },
   maneuver: { alignItems: "center", borderRadius: 17, flexDirection: "row", gap: 13, padding: 14 },
+  mapContainer: { position: "relative" },
+  recenter: {
+    alignItems: "center",
+    borderRadius: 12,
+    elevation: 3,
+    height: 48,
+    justifyContent: "center",
+    position: "absolute",
+    right: 12,
+    top: 12,
+    width: 48,
+  },
   maneuverCopy: { flex: 1, gap: 1 },
   distance: { fontFamily: typography.display, fontSize: 32, lineHeight: 40 },
   maneuverTitle: { fontFamily: typography.semibold, fontSize: 15 },

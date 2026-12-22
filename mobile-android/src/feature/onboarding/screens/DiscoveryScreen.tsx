@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { IconAlertTriangle, IconMap, IconRoute } from "@tabler/icons-react-native";
 import { AppButton, AppScreen, AppText, ButtonLabel } from "@/src/core/ui";
 import { spacing, typography, useTheme } from "@/src/core/theme";
-import { TomTomMapProvider } from "@/src/feature/map/components/MapProvider";
+import { OpenFreeMapMapProvider } from "@/src/feature/map/components/MapProvider";
 
 const steps = [
   {
@@ -57,7 +57,7 @@ export default function DiscoveryScreen() {
           <AppText style={{ color: colors.primary, fontFamily: typography.semibold }}>Passer</AppText>
         </Pressable>
       </View>
-      <TomTomMapProvider variant={step === 1 ? "routes" : "city"} height={305} showPin={step === 0} />
+      <OpenFreeMapMapProvider variant={step === 1 ? "routes" : "city"} height={305} showPin={step === 0} />
       <View style={[styles.caption, { backgroundColor: colors.surface, borderColor: colors.line }]}>
         <View style={[styles.captionIcon, { backgroundColor: colors.primarySoft }]}>
           <Icon size={19} color={colors.primary} />

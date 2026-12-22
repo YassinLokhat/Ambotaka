@@ -4,9 +4,10 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { IconNavigation, IconRefresh, IconRoute } from "@tabler/icons-react-native";
 import { AppButton, AppHeader, AppPill, AppScreen, AppText, ButtonLabel, EmptyState } from "@/src/core/ui";
 import { spacing, typography, useTheme } from "@/src/core/theme";
+import { useNetworkStatus } from "@/src/core/network/useNetworkStatus";
 import { getForegroundLocation, requestForegroundLocation } from "@/src/core/location/foregroundLocation";
-import { ApiError, api, type Coordinate, type RouteOption } from "@/src/core/api";
-import { TomTomMapProvider } from "@/src/feature/map/components/MapProvider";
+import { ApiError, api, type Coordinate, type RouteOption, type TrafficSegment } from "@/src/core/api";
+import { OpenFreeMapMapProvider } from "@/src/feature/map/components/MapProvider";
 import { beginTrip, getActiveTrip } from "@/src/feature/navigation/tripStore";
 
 function coordinateFromParams(lat?: string, lon?: string): Coordinate | null {
@@ -27,10 +28,20 @@ function formatDuration(seconds: number): string {
   return `${Math.max(1, Math.round(seconds / 60))} min`;
 }
 
+function usableTrafficSegments(segments: TrafficSegment[]): TrafficSegment[] {
+  const now = Date.now();
+  return segments.filter((segment) => Date.parse(segment.validUntil) > now);
+}
+
+function routeExplanation(reason: string): string {
+  return /simul|démonstr|demonstr/i.test(reason) ? "Conditions de circulation prises en compte" : reason;
+}
+
 export default function RoutesScreen() {
   const params = useLocalSearchParams<{ place?: string; destinationLat?: string; destinationLon?: string; demo?: string }>();
   const router = useRouter();
   const { colors } = useTheme();
+  const { isOffline } = useNetworkStatus();
   const destination = useMemo(
     () => coordinateFromParams(params.destinationLat, params.destinationLon),
     [params.destinationLat, params.destinationLon],
@@ -38,6 +49,7 @@ export default function RoutesScreen() {
   const [origin, setOrigin] = useState<Coordinate | null>(null);
   const [originAccuracy, setOriginAccuracy] = useState<number | null>(null);
   const [routes, setRoutes] = useState<RouteOption[]>([]);
+  const [traffic, setTraffic] = useState<TrafficSegment[]>([]);
   const [selected, setSelected] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +58,7 @@ export default function RoutesScreen() {
 
   useEffect(() => {
     let active = true;
-    if (!destination) {
+    if (!destination || isOffline) {
       return () => {
         active = false;
       };
@@ -55,6 +67,8 @@ export default function RoutesScreen() {
     const loadRoutes = async () => {
       setLoading(true);
       setError(null);
+      setRoutes([]);
+      setTraffic([]);
       try {
         const location = await getForegroundLocation();
         if (!active) return;
@@ -65,9 +79,14 @@ export default function RoutesScreen() {
         }
         setOrigin(location.coordinate);
         setOriginAccuracy(location.accuracyMeters);
-        const result = await api.searchRoutes(location.coordinate, destination, location.accuracyMeters ?? undefined);
+        const [routeResult, trafficResult] = await Promise.allSettled([
+          api.searchRoutes(location.coordinate, destination, location.accuracyMeters ?? undefined),
+          api.getTraffic(location.coordinate, 10_000),
+        ]);
         if (!active) return;
-        setRoutes(result.routes);
+        if (routeResult.status === "rejected") throw routeResult.reason;
+        setRoutes(routeResult.value.routes);
+        setTraffic(trafficResult.status === "fulfilled" ? usableTrafficSegments(trafficResult.value.segments) : []);
         setSelected(0);
       } catch (cause: unknown) {
         if (active) {
@@ -83,12 +102,16 @@ export default function RoutesScreen() {
     return () => {
       active = false;
     };
-  }, [destination, retry]);
+  }, [destination, isOffline, retry]);
 
   const updatePosition = async () => {
     setLoading(true);
     setError(null);
     try {
+      if (isOffline) {
+        setError("Connexion Internet indisponible. Reconnectez-vous pour calculer un itinéraire.");
+        return;
+      }
       const location = await requestForegroundLocation();
       if (!location.granted) {
         setError("Autorisez la localisation pour calculer un itinéraire.");
@@ -100,8 +123,13 @@ export default function RoutesScreen() {
       }
       setOrigin(location.coordinate);
       setOriginAccuracy(location.accuracyMeters);
-      const result = await api.searchRoutes(location.coordinate, destination, location.accuracyMeters ?? undefined);
-      setRoutes(result.routes);
+      const [routeResult, trafficResult] = await Promise.allSettled([
+        api.searchRoutes(location.coordinate, destination, location.accuracyMeters ?? undefined),
+        api.getTraffic(location.coordinate, 10_000),
+      ]);
+      if (routeResult.status === "rejected") throw routeResult.reason;
+      setRoutes(routeResult.value.routes);
+      setTraffic(trafficResult.status === "fulfilled" ? usableTrafficSegments(trafficResult.value.segments) : []);
       setSelected(0);
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "Le calcul de l’itinéraire a échoué.");
@@ -138,24 +166,33 @@ export default function RoutesScreen() {
 
   const activeRoute = routes[selected];
   const failed = params.demo === "none" || params.demo === "error";
-  const routeError = destination ? error : "Choisissez une destination dans les résultats de recherche.";
-  const routeLoading = Boolean(destination && loading);
+  const routeError = isOffline
+    ? "Connexion Internet indisponible. Reconnectez-vous pour calculer un itinéraire."
+    : destination ? error : "Choisissez une destination dans les résultats de recherche.";
+  const routeLoading = Boolean(destination && !isOffline && loading);
   const mapCenter = origin ?? destination ?? { lat: -18.8792, lon: 47.5079 };
 
   return (
     <AppScreen>
       <AppHeader title="Itinéraires" subtitle={`Vers ${params.place ?? "votre destination"}`} back />
-      <TomTomMapProvider
+      <OpenFreeMapMapProvider
         center={mapCenter}
-        route={activeRoute?.geometry.coordinates}
-        showPin={Boolean(origin)}
+        route={routeError ? undefined : activeRoute?.geometry.coordinates}
+        showPin={Boolean(origin && destination && !isOffline)}
+        traffic={destination && !isOffline ? traffic : []}
         variant="routes"
         height={240}
       />
       {failed || routeError || routeLoading || routes.length === 0 ? (
         <ScrollView contentContainerStyle={styles.failure}>
           <EmptyState
-            title={routeLoading ? "Calcul de l’itinéraire…" : failed || routeError ? "Calcul impossible" : "Aucun itinéraire disponible"}
+            title={routeLoading
+              ? "Calcul de l’itinéraire…"
+              : isOffline
+                ? "Connexion indisponible"
+                : failed || routeError
+                  ? "Calcul impossible"
+                  : "Aucun itinéraire disponible"}
             message={routeLoading
               ? "Recherche des itinéraires disponibles."
               : routeError ?? "Le service n’a renvoyé aucun itinéraire pour cette destination."}
@@ -164,7 +201,7 @@ export default function RoutesScreen() {
             <AppButton onPress={() => void updatePosition()}><ButtonLabel>Autoriser la localisation</ButtonLabel></AppButton>
           ) : null}
           <AppButton variant="outline" onPress={() => router.push("/destination")}>Modifier la destination</AppButton>
-          <AppButton onPress={() => setRetry((value) => value + 1)}>
+          <AppButton disabled={isOffline} onPress={() => setRetry((value) => value + 1)}>
             <View style={styles.buttonRow}><IconRefresh size={16} color={colors.onPrimary} /><ButtonLabel>Réessayer</ButtonLabel></View>
           </AppButton>
         </ScrollView>
@@ -179,6 +216,8 @@ export default function RoutesScreen() {
             const duration = route.estimatedDurationSeconds ?? route.durationSeconds;
             const statusText = route.dataInsufficient
               ? "Données insuffisantes · Durée indicative"
+              : route.trafficDataMode === "MIXTE"
+                ? "Données de trafic partielles"
               : route.trafficDataMode === "AUCUNE"
                 ? "Trafic non disponible"
                 : route.estimationSource === "TRAFIC_RECENT"
@@ -205,7 +244,7 @@ export default function RoutesScreen() {
                 </View>
                 <AppText style={{ fontFamily: typography.semibold }}>{statusText}</AppText>
                 {route.explanation?.slice(0, 2).map((reason) => (
-                  <AppText key={reason} variant="muted">{reason}</AppText>
+                  <AppText key={reason} variant="muted">{routeExplanation(reason)}</AppText>
                 ))}
               </Pressable>
             );
