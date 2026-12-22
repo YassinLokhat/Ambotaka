@@ -16,6 +16,8 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
+        tabBarActiveBackgroundColor: colors.primarySoft,
+        tabBarItemStyle: { borderRadius: 12, marginHorizontal: 2, marginVertical: 3 },
         tabBarStyle: {
           backgroundColor: colors.surface,
           borderTopColor: colors.line,

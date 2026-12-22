@@ -12,7 +12,7 @@ export class StartSimulationDto {
   @IsOptional() @IsInt() @Min(10) @Max(3600)
   tickSeconds?: number;
 
-  @IsOptional() @IsInt() @Min(50) @Max(5000)
+  @IsOptional() @IsInt() @Min(50) @Max(10000)
   maxSegments?: number;
 
   @IsOptional() @IsNumber() @Min(1) @Max(120)

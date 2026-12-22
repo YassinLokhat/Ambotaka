@@ -11,6 +11,7 @@ import {
 } from "@expo-google-fonts/inter";
 import { Poppins_600SemiBold } from "@expo-google-fonts/poppins";
 import { ThemeProvider, useTheme } from "@/src/core/theme";
+import { MapPreferencesProvider } from "@/src/feature/map/map-preferences";
 
 function NavigationRoot() {
   const { colors, isDark } = useTheme();
@@ -65,7 +66,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <NavigationRoot />
+        <MapPreferencesProvider>
+          <NavigationRoot />
+        </MapPreferencesProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Image, Pressable, StyleSheet, View } from "react-native";
 import { IconAlertTriangle, IconMap, IconRoute } from "@tabler/icons-react-native";
 import { AppButton, AppScreen, AppText, ButtonLabel } from "@/src/core/ui";
 import { spacing, typography, useTheme } from "@/src/core/theme";
@@ -15,8 +15,8 @@ const steps = [
   },
   {
     icon: IconRoute,
-    kicker: "24 MIN",
-    caption: "8,2 km · Recommandé",
+    kicker: "ITINÉRAIRES",
+    caption: "Durée · Distance · Trafic",
     title: "Choisissez le trajet\nqui vous convient",
     body: "Comparez la durée, la distance et l’état du trafic avant de choisir votre itinéraire.",
   },
@@ -49,9 +49,12 @@ export default function DiscoveryScreen() {
   return (
     <AppScreen scroll contentStyle={styles.content}>
       <View style={styles.brandRow}>
-        <View style={[styles.brandMark, { backgroundColor: colors.primary }]}>
-          <IconRoute size={19} color={colors.onPrimary} />
-        </View>
+        <Image
+          accessibilityLabel="Logo Ambotaka"
+          resizeMode="contain"
+          source={require("../../../../assets/branding/ambotaka-logo.png")}
+          style={styles.brandMark}
+        />
         <AppText style={styles.brand}>Ambotaka</AppText>
         <Pressable onPress={() => router.push("/(onboarding)/permissions")} accessibilityRole="button">
           <AppText style={{ color: colors.primary, fontFamily: typography.semibold }}>Passer</AppText>
@@ -87,7 +90,7 @@ export default function DiscoveryScreen() {
 const styles = StyleSheet.create({
   content: { flexGrow: 1, gap: spacing.lg, padding: spacing.xl },
   brandRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
-  brandMark: { alignItems: "center", borderRadius: 10, height: 36, justifyContent: "center", width: 36 },
+  brandMark: { borderRadius: 10, height: 36, width: 36 },
   brand: { flex: 1, fontFamily: typography.display, fontSize: 19 },
   caption: { alignItems: "center", borderRadius: 13, borderWidth: 1, flexDirection: "row", gap: 10, padding: 10 },
   captionIcon: { alignItems: "center", borderRadius: 10, height: 36, justifyContent: "center", width: 36 },

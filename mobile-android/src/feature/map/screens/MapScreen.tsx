@@ -1,6 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Image, Pressable, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import {
@@ -13,7 +13,6 @@ import {
   IconMapPin,
   IconMinus,
   IconPlus,
-  IconRoute,
   IconSearch,
   IconUser,
   IconX,
@@ -32,8 +31,9 @@ export default function MapScreen() {
   const params = useLocalSearchParams<{ demo?: string }>();
   const { isOffline } = useNetworkStatus();
   const { colors } = useTheme();
-  const { center, traffic, incidents, message, loading, hasPosition, recenter } = useMapData();
+  const { center, traffic, incidents, message, loading, hasPosition, positionAccuracyMeters, recenter } = useMapData();
   const [segmentLevel, setSegmentLevel] = useState<SegmentSheetLevel>("closed");
+  const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(14);
   const [recenterKey, setRecenterKey] = useState(0);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
@@ -67,8 +67,19 @@ export default function MapScreen() {
         : message
           ? { title: "Données indisponibles", message, status: loading ? "Actualisation…" : "Carte OpenFreeMap" }
           : null;
-  const currentTraffic = traffic;
-  const currentSegment = currentTraffic[0];
+  const currentTraffic = useMemo(() => {
+    const severity = { INCONNU: 0, FLUIDE: 1, RALENTI: 2, CONGESTIONNE: 3 };
+    const bySegment = new Map<string, (typeof traffic)[number]>();
+    for (const segment of traffic) {
+      const current = bySegment.get(segment.segmentId);
+      if (!current || severity[segment.state] > severity[current.state]) {
+        bySegment.set(segment.segmentId, segment);
+      }
+    }
+    return [...bySegment.values()];
+  }, [traffic]);
+  const currentSegment = currentTraffic.find((segment) => segment.segmentId === selectedSegmentId)
+    ?? currentTraffic[0];
   const mapStatus = banner?.status ?? (loading ? "Actualisation…" : currentSegment ? "Trafic en direct" : "Trafic non disponible");
   const openSegmentSheet = segmentLevel !== "closed";
   const advanceSegmentSheet = () => {
@@ -83,9 +94,12 @@ export default function MapScreen() {
     <SafeAreaView edges={["top"]} style={[styles.root, { backgroundColor: colors.background }]}>
       <View style={[styles.top, { backgroundColor: colors.surface }]}>
         <View style={styles.brandRow}>
-            <View style={[styles.brandIcon, { backgroundColor: colors.primary }]}>
-            <IconRoute size={20} color={colors.onPrimary} />
-          </View>
+          <Image
+            accessibilityLabel="Logo Ambotaka"
+            resizeMode="contain"
+            source={require("../../../../assets/branding/ambotaka-logo.png")}
+            style={styles.brandIcon}
+          />
           <AppText style={styles.brand}>Ambotaka</AppText>
           <Pressable accessibilityRole="button" accessibilityLabel={unreadNotifications ? `Notifications, ${unreadNotifications} non lue${unreadNotifications > 1 ? "s" : ""}` : "Notifications"} onPress={() => router.push("/notifications")} style={[styles.smallIcon, { backgroundColor: colors.primarySoft }]}>
             <IconBell size={20} color={colors.primary} />
@@ -106,12 +120,21 @@ export default function MapScreen() {
           <AppText style={{ color: colors.muted, flex: 1, fontFamily: typography.semibold }}>Où souhaitez-vous aller ?</AppText>
         </Pressable>
         {banner ? <AppBanner title={banner.title} message={banner.message} /> : null}
+        {hasPosition && positionAccuracyMeters !== null && positionAccuracyMeters > 100 ? (
+          <AppBanner title="Position approximative" message="Le GPS peut être moins précis dans cette zone." />
+        ) : null}
         {notificationError ? <AppBanner tone="danger" title="Notifications indisponibles" message={notificationError} /> : null}
       </View>
       <View style={styles.mapWrap}>
         <OpenFreeMapMapProvider
           center={center}
           incidents={incidents}
+          onIncidentPress={(incidentId) => router.push(`/incident/${incidentId}`)}
+          onTrafficPress={(segmentId) => {
+            setSelectedSegmentId(segmentId);
+            setSegmentLevel("collapsed");
+          }}
+          positionAccuracyMeters={positionAccuracyMeters}
           recenterKey={recenterKey}
           showPin={hasPosition && !isOffline}
           traffic={currentTraffic}
@@ -179,8 +202,14 @@ export default function MapScreen() {
           </View>
           <View style={styles.segmentRow}>
             <AppText variant="title" style={styles.segmentTitle}>{currentSegment?.name ?? "Trafic indisponible"}</AppText>
-            <AppPill tone={currentSegment?.state === "FLUIDE" ? "success" : currentSegment?.state === "RALENTI" ? "warning" : "neutral"}>
-              {currentSegment?.state ?? "INCONNU"}
+            <AppPill tone={currentSegment?.state === "FLUIDE" ? "success" : currentSegment?.state === "RALENTI" ? "warning" : currentSegment?.state === "CONGESTIONNE" ? "danger" : "neutral"}>
+              {currentSegment?.state === "FLUIDE"
+                ? "Fluide"
+                : currentSegment?.state === "RALENTI"
+                  ? "Ralenti"
+                  : currentSegment?.state === "CONGESTIONNE"
+                    ? "Dense"
+                    : "Inconnu"}
             </AppPill>
           </View>
           <AppText variant="muted">
@@ -261,14 +290,14 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   top: { gap: 8, paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.md },
   brandRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
-  brandIcon: { alignItems: "center", borderRadius: 13, height: 38, justifyContent: "center", width: 38 },
+  brandIcon: { borderRadius: 13, height: 38, width: 38 },
   brand: { flex: 1, fontFamily: typography.display, fontSize: 23 },
-  smallIcon: { alignItems: "center", borderRadius: 13, height: 40, justifyContent: "center", width: 40 },
+  smallIcon: { alignItems: "center", borderRadius: 13, height: 44, justifyContent: "center", width: 44 },
   notificationBadge: { alignItems: "center", borderRadius: 8, minWidth: 16, paddingHorizontal: 3, position: "absolute", right: -3, top: -3 },
   notificationBadgeText: { fontFamily: typography.bold, fontSize: 8, lineHeight: 14 },
   search: { alignItems: "center", borderRadius: 14, borderWidth: 1, flexDirection: "row", gap: 10, padding: 13 },
   mapWrap: { flex: 1, minHeight: 240, overflow: "hidden", position: "relative" },
-  layerChip: { alignItems: "center", borderRadius: 12, flexDirection: "row", gap: 6, left: 14, padding: 9, position: "absolute", top: 14 },
+  layerChip: { alignItems: "center", borderRadius: 12, flexDirection: "row", gap: 6, left: 14, minHeight: 44, paddingHorizontal: 12, position: "absolute", top: 14 },
   mapChipText: { fontFamily: typography.semibold, fontSize: 11 },
   controls: { gap: 7, position: "absolute", right: 14, top: 14 },
   mapControl: { alignItems: "center", borderRadius: 14, height: 44, justifyContent: "center", width: 44 },

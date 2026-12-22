@@ -359,7 +359,12 @@ function IncidentRow({ incident, onPress }: { incident: IncidentItem; onPress: (
 function FilterChip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   const { colors } = useTheme();
   return (
-    <Pressable onPress={onPress} style={[styles.chip, { backgroundColor: selected ? colors.primarySoft : colors.surfaceAlt }]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.chip, { backgroundColor: selected ? colors.primarySoft : colors.surfaceAlt }]}
+    >
       <AppText style={{ color: selected ? colors.primary : colors.muted, fontFamily: typography.semibold, fontSize: 11 }}>{label}</AppText>
     </Pressable>
   );
@@ -382,11 +387,11 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   flex: { flex: 1 },
   header: { alignItems: "center", flexDirection: "row", gap: spacing.md, paddingHorizontal: spacing.xl, paddingVertical: spacing.md },
-  iconButton: { alignItems: "center", borderRadius: 14, height: 42, justifyContent: "center", width: 42 },
+  iconButton: { alignItems: "center", borderRadius: 14, height: 44, justifyContent: "center", width: 44 },
   bannerWrap: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm },
   zone: { alignItems: "center", borderRadius: 13, borderWidth: 1, flexDirection: "row", gap: 9, marginHorizontal: spacing.xl, marginTop: spacing.md, minHeight: 46, paddingHorizontal: 12 },
   quickFilters: { flexDirection: "row", gap: 5, paddingHorizontal: spacing.xl, paddingTop: spacing.md },
-  chip: { borderRadius: 40, paddingHorizontal: 9, paddingVertical: 6 },
+  chip: { alignItems: "center", borderRadius: 40, minHeight: 44, paddingHorizontal: 11 },
   state: { alignItems: "center", flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.xl },
   center: { textAlign: "center" },
   skeleton: { borderRadius: 15, height: 90, width: "100%" },

@@ -5,6 +5,7 @@ import {
 } from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
 import { getTrafficLevel, TRAFFIC_OVERLAY } from './traffic-overlay-config';
+import { useMapDisplayMode } from '@/lib/map-preferences';
 
 export interface MapPoint {
   lat: number;
@@ -52,13 +53,14 @@ type FeatureCollection = {
 };
 
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
-const MAP_STYLE = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? 'https://tiles.openfreemap.org/styles/positron';
+const LIBERTY_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
 function geoJsonSource(map: MapLibreMap, id: string) {
   return map.getSource(id) as GeoJSONSource | undefined;
 }
 
 export default function ApplicationMap({ origin, destination, routeCoordinates, incidents, traffic, onMapPick, onPressIncident }: Props) {
+  const { mode: mapMode } = useMapDisplayMode();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const callbacksRef = useRef({ onMapPick, onPressIncident });
@@ -71,11 +73,16 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
   useEffect(() => {
     if (!containerRef.current) return;
     setWorkerUrl('/maplibre-gl-worker.mjs');
+    const is3d = mapMode === '3d';
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: MAP_STYLE,
+      style: is3d
+        ? LIBERTY_STYLE
+        : process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? LIBERTY_STYLE,
       center: [origin.lon, origin.lat],
       zoom: 14,
+      pitch: is3d ? 55 : 0,
+      maxPitch: is3d ? 70 : 0,
     });
     mapRef.current = map;
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
@@ -86,6 +93,9 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
     }), 'top-right');
 
     map.once('load', () => {
+      if (map.getLayer('building-3d')) {
+        map.setLayoutProperty('building-3d', 'visibility', is3d ? 'visible' : 'none');
+      }
       map.addSource('traffic-overlay-source', { type: 'geojson', data: EMPTY as never });
       map.addSource('ambotaka-route', { type: 'geojson', data: EMPTY as never });
       map.addSource('ambotaka-incidents', { type: 'geojson', data: EMPTY as never });
@@ -151,20 +161,29 @@ export default function ApplicationMap({ origin, destination, routeCoordinates, 
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [mapMode, origin.lat, origin.lon]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    map.flyTo({ center: [origin.lon, origin.lat], zoom: 14, duration: 700 });
-  }, [origin.lat, origin.lon, mapReady]);
+    map.flyTo({ center: [origin.lon, origin.lat], zoom: 14, pitch: mapMode === '3d' ? 55 : 0, duration: 700 });
+  }, [origin.lat, origin.lon, mapMode, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    const trafficSeverity = { INCONNU: 0, FLUIDE: 1, RALENTI: 2, CONGESTIONNE: 3 };
+    const segmentsById = new Map<string, MapTraffic>();
+    for (const segment of traffic) {
+      if (Date.parse(segment.validUntil) <= Date.now()) continue;
+      const current = segmentsById.get(segment.segmentId);
+      if (!current || trafficSeverity[segment.state] > trafficSeverity[current.state]) {
+        segmentsById.set(segment.segmentId, segment);
+      }
+    }
     const trafficData: FeatureCollection = {
       type: 'FeatureCollection',
-      features: traffic.filter((segment) => Date.parse(segment.validUntil) > Date.now()).map((segment) => ({
+      features: Array.from(segmentsById.values()).map((segment) => ({
         type: 'Feature',
         id: segment.segmentId,
         properties: {

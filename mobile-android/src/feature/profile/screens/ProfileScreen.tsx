@@ -18,6 +18,7 @@ import { useNetworkStatus } from "@/src/core/network/useNetworkStatus";
 import { clearTripHistory } from "@/src/feature/navigation/tripStore";
 import { STATISTICS_POLICY_VERSION } from "@/src/feature/privacy/constants";
 import { recordNotification } from "@/src/feature/notifications/notificationStore";
+import { useMapPreferences } from "@/src/feature/map/map-preferences";
 
 const deletionOptions = [
   { value: "GPS_OBSERVATIONS", label: "Observations de trafic" },
@@ -37,6 +38,7 @@ type DeletionRequest = { id: string; status: "EN_COURS" | "CONFIRMEE" | "ECHEC";
 export default function ProfileScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const { displayMode, loading: mapModeLoading, error: mapModeError, setDisplayMode } = useMapPreferences();
   const { isOffline } = useNetworkStatus();
   const [consent, setConsent] = useState<Consent | null>(null);
   const [consentLoading, setConsentLoading] = useState(true);
@@ -184,9 +186,9 @@ export default function ProfileScreen() {
           <AppText variant="heading">Profil</AppText>
           <AppText variant="muted">Préférences, confidentialité et assistance</AppText>
         </View>
-        <ThemeToggle />
       </View>
       {screenError ? <AppBanner tone="danger" title="Action impossible" message={screenError} /> : null}
+      {mapModeError ? <AppBanner tone="danger" title="Préférence de carte indisponible" message={mapModeError} /> : null}
       {isOffline ? <AppBanner title="Vous êtes hors connexion" message="Les préférences nécessitent une connexion au serveur." /> : null}
 
       <AppCard>
@@ -224,6 +226,38 @@ export default function ProfileScreen() {
         <AppText style={styles.settingCopy}>Thème clair ou sombre</AppText>
         <ThemeToggle />
       </View>
+
+      <AppCard>
+        <AppText variant="title">Style de carte</AppText>
+        <AppText variant="muted">Choisissez une carte classique ou une vue inclinée avec les bâtiments en 3D.</AppText>
+        {([
+          { value: "liberty", label: "Liberty", description: "Carte classique OpenFreeMap" },
+          { value: "3d", label: "3D", description: "Bâtiments extrudés et vue inclinée" },
+        ] as const).map((option) => (
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ checked: displayMode === option.value, disabled: mapModeLoading }}
+            disabled={mapModeLoading}
+            key={option.value}
+            onPress={() => {
+              void setDisplayMode(option.value).catch((cause: unknown) => {
+                setScreenError(cause instanceof Error
+                  ? `Le mode de carte n’a pas pu être enregistré : ${cause.message}`
+                  : "Le mode de carte n’a pas pu être enregistré.");
+              });
+            }}
+            style={[styles.mapModeRow, { borderColor: colors.line }]}
+          >
+            <View style={styles.settingCopy}>
+              <AppText style={styles.settingTitle}>{option.label}</AppText>
+              <AppText variant="muted">{option.description}</AppText>
+            </View>
+            <AppPill tone={displayMode === option.value ? "blue" : "neutral"}>
+              {mapModeLoading ? "Chargement…" : displayMode === option.value ? "Activé" : "Choisir"}
+            </AppPill>
+          </Pressable>
+        ))}
+      </AppCard>
 
       <AppButton variant="outline" onPress={() => router.push("/(tabs)/history")}>
         <View style={styles.buttonRow}>
@@ -347,6 +381,7 @@ const styles = StyleSheet.create({
   settingCopy: { flex: 1, fontFamily: typography.semibold },
   settingTitle: { fontFamily: typography.semibold },
   setting: { alignItems: "center", borderRadius: 15, flexDirection: "row", gap: 10, padding: 12 },
+  mapModeRow: { alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: "row", gap: spacing.md, minHeight: 58, paddingVertical: spacing.sm },
   buttonRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
   actionLabel: { fontFamily: typography.semibold },
   deletionRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },

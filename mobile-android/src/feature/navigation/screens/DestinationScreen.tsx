@@ -137,7 +137,13 @@ export default function DestinationScreen() {
               value={query}
             />
             {query ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Effacer" hitSlop={10} onPress={() => setQuery("")}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Effacer la recherche"
+                hitSlop={4}
+                onPress={() => setQuery("")}
+                style={styles.clearButton}
+              >
                 <IconX size={17} color={colors.muted} />
               </Pressable>
             ) : null}
@@ -241,6 +247,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: { gap: spacing.md, padding: spacing.xl },
   search: { alignItems: "center", borderRadius: 14, borderWidth: 1, flexDirection: "row", gap: 10, paddingHorizontal: 13, minHeight: 50 },
+  clearButton: { alignItems: "center", height: 44, justifyContent: "center", width: 44 },
   input: { flex: 1, fontFamily: typography.semibold, fontSize: 14, paddingVertical: 8 },
   state: { alignItems: "center", gap: spacing.md, paddingVertical: spacing.xl },
   center: { textAlign: "center" },

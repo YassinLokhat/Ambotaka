@@ -23,11 +23,15 @@ export interface Hotspot {
 
 export const ANTANANARIVO_CENTRE = { lat: -18.9085, lon: 47.5215 };
 
-/** Zones de congestion notoires, volontairement larges pour couvrir les axes et pas seulement un point. */
+/** Zones indicatives : elles augmentent la congestion probable sans rendre tous les tronçons rouges. */
 export const ANTANANARIVO_HOTSPOTS: Hotspot[] = [
-  { name: 'Analakely / Tsaralalàna', lat: -18.9085, lon: 47.5215, radiusMeters: 900, strength: 0.32 },
+  { name: 'Analakely / Tsaralalàna', lat: -18.9085, lon: 47.5215, radiusMeters: 1100, strength: 0.42 },
+  { name: 'Behoririka', lat: -18.9025, lon: 47.5260, radiusMeters: 900, strength: 0.38 },
+  { name: 'Antanimena', lat: -18.8945, lon: 47.5260, radiusMeters: 1000, strength: 0.36 },
+  { name: 'Rond-point d’Anosy', lat: -18.9155, lon: 47.5210, radiusMeters: 900, strength: 0.40 },
   { name: 'Isotry / Ambohijatovo', lat: -18.9180, lon: 47.5180, radiusMeters: 800, strength: 0.28 },
-  { name: 'Ankorondrano / Andraharo', lat: -18.8860, lon: 47.5230, radiusMeters: 1100, strength: 0.26 },
+  { name: 'Ankorondrano / Andraharo', lat: -18.8860, lon: 47.5230, radiusMeters: 1400, strength: 0.42 },
+  { name: 'Ivandry', lat: -18.8760, lon: 47.5350, radiusMeters: 1300, strength: 0.38 },
   { name: '67 Ha / Ampefiloha', lat: -18.9050, lon: 47.5080, radiusMeters: 1000, strength: 0.22 },
   { name: 'Andravoahangy / Ambatovinaky', lat: -18.8950, lon: 47.5330, radiusMeters: 850, strength: 0.21 },
   { name: 'Mahamasina / Antanimena', lat: -18.9160, lon: 47.5280, radiusMeters: 750, strength: 0.22 },
@@ -35,7 +39,9 @@ export const ANTANANARIVO_HOTSPOTS: Hotspot[] = [
   { name: 'Ambohimanarina / Itaosy', lat: -18.8730, lon: 47.5040, radiusMeters: 950, strength: 0.18 },
   { name: 'Analamahitsy', lat: -18.8780, lon: 47.5450, radiusMeters: 900, strength: 0.16 },
   { name: 'Route d’Ivato', lat: -18.8300, lon: 47.4900, radiusMeters: 1300, strength: 0.15 },
-  { name: 'Andoharanofotsy / Tanjombato', lat: -18.9500, lon: 47.5100, radiusMeters: 900, strength: 0.15 },
+  { name: 'Anosizato', lat: -18.9360, lon: 47.4900, radiusMeters: 1300, strength: 0.42 },
+  { name: 'Tanjombato', lat: -18.9650, lon: 47.5250, radiusMeters: 1300, strength: 0.42 },
+  { name: 'Andoharanofotsy', lat: -18.9750, lon: 47.5100, radiusMeters: 1100, strength: 0.32 },
   { name: 'Ambohipo', lat: -18.9100, lon: 47.5050, radiusMeters: 700, strength: 0.14 },
 ];
 
@@ -48,6 +54,10 @@ export interface SimClock {
 
 export interface SimSegment {
   id: string;
+  /** Identifiant du way OSM et de sa ligne, partagé par les morceaux consécutifs. */
+  corridorId: string;
+  /** Ordre du morceau dans sa ligne OSM. */
+  sequence: number;
   freeFlowKph: number;
   oneway: boolean;
   lat: number;
@@ -56,7 +66,7 @@ export interface SimSegment {
   azimuth: number;
   /** Azimut du milieu du tronçon vers le centre-ville. */
   bearingToCentre: number;
-  /** Influence statique des points de congestion, entre 0 et 0,6. */
+  /** Influence statique des zones congestionnées, entre 0 et 0,85. */
   hotspotInfluence: number;
   lengthM: number;
 }
@@ -165,7 +175,7 @@ export function hotspotInfluenceAt(lat: number, lon: number, hotspots: Hotspot[]
     const x = d / (h.radiusMeters * 1.15);
     remain *= 1 - h.strength * Math.exp(-x * x);
   }
-  return clamp(1 - remain, 0, 0.6);
+  return clamp(1 - remain, 0, 0.85);
 }
 
 /**
@@ -184,9 +194,9 @@ export function segmentSpeeds(
   const relief = dayRelief(clock.dayOfWeek);
   const base = clamp(1 - (1 - diurnalRatio(hour)) * (1 - relief), 0.12, 1);
   const scenarioRatio =
-    scenario === 'FLUIDE' ? 0.92 + 0.08 * base
-      : scenario === 'DENSE' ? 0.85 * base
-        : base; // REALISTE et HEURE_POINTE (l'heure est déjà figée à 18 h)
+    scenario === 'FLUIDE' ? 0.98 + 0.02 * base
+      : scenario === 'DENSE' ? 0.42 + 0.48 * base
+        : 0.3 + 0.7 * base; // REALISTE et HEURE_POINTE (l'heure est déjà figée à 18 h)
   const w = peakWeights(hour);
 
   // Bruit temporel lissé sur des fenêtres de 5 minutes : évite les sauts brusques entre deux ticks.
@@ -206,16 +216,31 @@ export function segmentSpeeds(
     const asymmetry =
       (towardCentre ? 1 : -1) * (0.14 * w.morning - 0.14 * w.evening) * (1 - Math.max(0, relief));
 
-    const varying =
-      (hashUnit(seed, segment.id, 'base') - 0.5) * 0.10 +
-      (hashUnit(seed, segment.id, direction, 'dir') - 0.5) * 0.04;
-    const n0 = hashUnit(seed, segment.id, direction, bucket);
-    const n1 = hashUnit(seed, segment.id, direction, bucket + 1);
-    const noise = (n0 + (n1 - n0) * smooth - 0.5) * 0.10;
+    const corridorId = segment.corridorId || segment.id;
+    const sequence = Math.max(0, segment.sequence || 0);
+    const noisePosition = sequence / 12;
+    const noiseBucket = Math.floor(noisePosition);
+    const noiseFraction = noisePosition - noiseBucket;
+    const noiseSmooth = noiseFraction * noiseFraction * (3 - 2 * noiseFraction);
+    const spatialNoise0 = hashUnit(seed, corridorId, direction, noiseBucket, 'spatial');
+    const spatialNoise1 = hashUnit(seed, corridorId, direction, noiseBucket + 1, 'spatial');
+    const spatialNoise = spatialNoise0 + (spatialNoise1 - spatialNoise0) * noiseSmooth;
+    const varying = (hashUnit(seed, corridorId, direction, 'base') - 0.5) * 0.12;
+    const n0 = hashUnit(seed, corridorId, direction, noiseBucket, bucket, 'temporal');
+    const n1 = hashUnit(seed, corridorId, direction, noiseBucket, bucket + 1, 'temporal');
+    const temporalNoise = (n0 + (n1 - n0) * smooth - 0.5) * 0.08;
+    const localFlow = 1 + (spatialNoise - 0.5) * 0.85 * Math.max(0.25, w.congestion);
+    const noise = temporalNoise;
 
     let ratio = scenarioRatio * (1 - asymmetry) * (1 + classAdjustment);
-    ratio *= 1 - segment.hotspotInfluence * (0.25 + 0.75 * w.congestion);
-    ratio *= 1 + varying + noise;
+    const hotspotImpact = scenario === 'FLUIDE'
+      ? 0.65
+      : scenario === 'DENSE'
+        ? 0.9
+        : 0.25 + 0.75 * w.congestion;
+    const localBottleneck = 0.18 + 0.42 * (1 - spatialNoise);
+    ratio *= 1 - segment.hotspotInfluence * hotspotImpact * localBottleneck;
+    ratio *= localFlow * (1 + varying + noise);
     ratio = clamp(ratio, 0.12, 1);
 
     const speedKph = Math.round(clamp(segment.freeFlowKph * ratio, 4, segment.freeFlowKph * 1.02) * 10) / 10;
@@ -223,33 +248,88 @@ export function segmentSpeeds(
   });
 }
 
-/** Sélection stratifiée et déterministe : axes structurants, réseau secondaire, desserte locale. */
-export function selectSegments<T extends { id: string; freeFlowKph: number }>(
+/**
+ * Répartit la simulation entre toutes les classes de route tout en gardant les morceaux
+ * sélectionnés contigus à l'intérieur d'un même way OSM.
+ */
+export function selectSegments<T extends {
+  id: string;
+  freeFlowKph: number;
+  corridorId?: string;
+  sequence?: number;
+  lengthM?: number;
+  hotspotInfluence?: number;
+}>(
   candidates: T[],
   seed: number,
   maxSegments: number,
 ): T[] {
-  const buckets: T[][] = [
-    candidates.filter((c) => c.freeFlowKph >= 40),
-    candidates.filter((c) => c.freeFlowKph >= 30 && c.freeFlowKph < 40),
-    candidates.filter((c) => c.freeFlowKph < 30),
-  ];
-  const quotas = [0.45, 0.30, 0.25];
-  const taken = quotas.map((q, i) => Math.min(buckets[i].length, Math.round(maxSegments * q)));
-  let remaining = maxSegments - taken.reduce((a, b) => a + b, 0);
-  while (remaining > 0) {
+  if (maxSegments <= 0) return [];
+  const corridors = new Map<string, T[]>();
+  for (const candidate of candidates) {
+    if (!Number.isFinite(candidate.freeFlowKph) || candidate.freeFlowKph <= 0) continue;
+    const corridorId = candidate.corridorId || candidate.id;
+    const corridor = corridors.get(corridorId) ?? [];
+    corridor.push(candidate);
+    corridors.set(corridorId, corridor);
+  }
+
+  const roadClasses: T[][][] = [[], [], []];
+  for (const segments of corridors.values()) {
+    const ordered = segments.slice().sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+    const averageSpeed = segments.reduce((total, segment) => total + segment.freeFlowKph, 0) / segments.length;
+    const classIndex = averageSpeed < 30 ? 0 : averageSpeed < 40 ? 1 : 2;
+    roadClasses[classIndex].push(ordered);
+  }
+  for (const roadClass of roadClasses) {
+    roadClass.sort((a, b) => {
+      const hotspotA = a.reduce((total, segment) => total + (segment.hotspotInfluence ?? 0), 0) / a.length;
+      const hotspotB = b.reduce((total, segment) => total + (segment.hotspotInfluence ?? 0), 0) / b.length;
+      return hotspotB - hotspotA
+        || hashUnit(seed, a[0]?.corridorId ?? a[0]?.id ?? '') - hashUnit(seed, b[0]?.corridorId ?? b[0]?.id ?? '')
+        || (a[0]?.id ?? '').localeCompare(b[0]?.id ?? '');
+    });
+  }
+
+  const selected: T[] = [];
+  const selectedIds = new Set<string>();
+  const takeFromClass = (roadClass: T[][], budget: number): number => {
+    let remaining = budget;
+    while (remaining > 0 && roadClass.length > 0) {
+      const corridor = roadClass.shift() ?? [];
+      const available = corridor.filter((segment) => !selectedIds.has(segment.id));
+      if (available.length === 0) continue;
+      const count = Math.min(available.length, remaining);
+      const start = count === available.length
+        ? 0
+        : Math.floor(hashUnit(seed, available[0].corridorId ?? available[0].id, 'window') * (available.length - count + 1));
+      const chunk = available.slice(start, start + count);
+      selected.push(...chunk);
+      chunk.forEach((segment) => selectedIds.add(segment.id));
+      remaining -= chunk.length;
+    }
+    return budget - remaining;
+  };
+
+  const classQuota = Math.floor(maxSegments / roadClasses.length);
+  let filled = 0;
+  for (const roadClass of roadClasses) {
+    filled += takeFromClass(roadClass, classQuota);
+  }
+  let remaining = maxSegments - filled;
+  while (remaining > 0 && roadClasses.some((roadClass) => roadClass.length > 0)) {
     let progressed = false;
-    for (let i = 0; i < buckets.length && remaining > 0; i++) {
-      if (taken[i] < buckets[i].length) { taken[i]++; remaining--; progressed = true; }
+    for (const roadClass of roadClasses) {
+      if (remaining === 0) break;
+      const taken = takeFromClass(roadClass, 1);
+      if (taken > 0) {
+        remaining -= taken;
+        progressed = true;
+      }
     }
     if (!progressed) break;
   }
-  const chosen = buckets.flatMap((bucket, i) =>
-    bucket
-      .slice()
-      .sort((a, b) => hashUnit(seed, a.id) - hashUnit(seed, b.id))
-      .slice(0, taken[i]));
-  return chosen.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return selected;
 }
 
 /** Nombre de secondes dans une journée, exporté pour les tests. */

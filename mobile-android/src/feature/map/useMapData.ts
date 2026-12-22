@@ -9,6 +9,7 @@ export function useMapData() {
   const [traffic, setTraffic] = useState<TrafficSegment[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [hasPosition, setHasPosition] = useState(false);
+  const [positionAccuracyMeters, setPositionAccuracyMeters] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -27,6 +28,7 @@ export function useMapData() {
 
       setCenter(location.coordinate);
       setHasPosition(true);
+      setPositionAccuracyMeters(location.accuracyMeters);
       const [trafficResult, incidentResult] = await Promise.allSettled([
         api.getTraffic(location.coordinate),
         api.listIncidents(location.coordinate),
@@ -71,6 +73,7 @@ export function useMapData() {
       }
       setCenter(location.coordinate);
       setHasPosition(true);
+      setPositionAccuracyMeters(location.accuracyMeters);
       setMessage(null);
       return true;
     } catch (error) {
@@ -86,5 +89,5 @@ export function useMapData() {
     return () => clearTimeout(task);
   }, [refresh]);
 
-  return { center, traffic, incidents, message, loading, hasPosition, refresh, recenter };
+  return { center, traffic, incidents, message, loading, hasPosition, positionAccuracyMeters, refresh, recenter };
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { IconNavigation, IconRefresh, IconRoute } from "@tabler/icons-react-native";
+import { IconCheck, IconNavigation, IconRefresh, IconRoute } from "@tabler/icons-react-native";
 import { AppButton, AppHeader, AppPill, AppScreen, AppText, ButtonLabel, EmptyState } from "@/src/core/ui";
 import { spacing, typography, useTheme } from "@/src/core/theme";
 import { useNetworkStatus } from "@/src/core/network/useNetworkStatus";
@@ -26,6 +26,12 @@ function formatDistance(meters: number): string {
 
 function formatDuration(seconds: number): string {
   return `${Math.max(1, Math.round(seconds / 60))} min`;
+}
+
+function routeLabel(index: number): string {
+  return index < 26
+    ? `Itinéraire ${String.fromCharCode(65 + index)}`
+    : `Itinéraire ${index + 1}`;
 }
 
 function usableTrafficSegments(segments: TrafficSegment[]): TrafficSegment[] {
@@ -177,7 +183,12 @@ export default function RoutesScreen() {
       <AppHeader title="Itinéraires" subtitle={`Vers ${params.place ?? "votre destination"}`} back />
       <OpenFreeMapMapProvider
         center={mapCenter}
-        route={routeError ? undefined : activeRoute?.geometry.coordinates}
+        routeOptions={routeError ? [] : routes.map((route) => ({ id: route.id, coordinates: route.geometry.coordinates }))}
+        selectedRouteId={activeRoute?.id}
+        onRoutePress={(routeId) => {
+          const routeIndex = routes.findIndex((route) => route.id === routeId);
+          if (routeIndex >= 0) setSelected(routeIndex);
+        }}
         showPin={Boolean(origin && destination && !isOffline)}
         traffic={destination && !isOffline ? traffic : []}
         variant="routes"
@@ -192,7 +203,7 @@ export default function RoutesScreen() {
                 ? "Connexion indisponible"
                 : failed || routeError
                   ? "Calcul impossible"
-                  : "Aucun itinéraire disponible"}
+                  : "Aucun itinéraire trouvé"}
             message={routeLoading
               ? "Recherche des itinéraires disponibles."
               : routeError ?? "Le service n’a renvoyé aucun itinéraire pour cette destination."}
@@ -208,7 +219,7 @@ export default function RoutesScreen() {
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.heading}>
-            <AppText variant="title">Comparer les itinéraires</AppText>
+            <AppText variant="title">Itinéraires proposés</AppText>
             <AppPill>{routes.length} OPTION{routes.length > 1 ? "S" : ""}</AppPill>
           </View>
           {routes.map((route, index) => {
@@ -227,6 +238,7 @@ export default function RoutesScreen() {
               <Pressable
                 accessibilityRole="radio"
                 accessibilityState={{ selected: active }}
+                accessibilityLabel={`${routeLabel(index)}, ${formatDuration(duration)}, ${formatDistance(route.distanceMeters)}${route.recommended ? ", recommandé" : ""}`}
                 key={route.id}
                 onPress={() => setSelected(index)}
                 style={[
@@ -238,9 +250,15 @@ export default function RoutesScreen() {
                 ]}
               >
                 <View style={styles.routeTop}>
-                  <AppText variant="title">{formatDuration(duration)}</AppText>
+                  <View style={styles.routeName}>
+                    <AppText style={{ color: active ? colors.primary : colors.muted, fontFamily: typography.semibold, fontSize: 11 }}>
+                      {routeLabel(index)}
+                    </AppText>
+                    <AppText variant="title">{formatDuration(duration)}</AppText>
+                  </View>
                   <AppText variant="muted" style={styles.flex}>{formatDistance(route.distanceMeters)}</AppText>
                   {route.recommended ? <AppPill tone="success">Recommandé</AppPill> : null}
+                  {active ? <IconCheck size={19} color={colors.primary} /> : null}
                 </View>
                 <AppText style={{ fontFamily: typography.semibold }}>{statusText}</AppText>
                 {route.explanation?.slice(0, 2).map((reason) => (
@@ -275,6 +293,7 @@ const styles = StyleSheet.create({
   heading: { alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
   route: { borderRadius: 14, borderWidth: 1.5, gap: 5, padding: 12 },
   routeTop: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
+  routeName: { gap: 1 },
   flex: { flex: 1 },
   buttonRow: { alignItems: "center", flexDirection: "row", gap: 8 },
 });

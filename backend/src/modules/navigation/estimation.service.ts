@@ -25,11 +25,11 @@ WITH r AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g),
        SELECT DISTINCT ON (segment_id, direction) *
        FROM traffic_statistics
        WHERE valid_until > now()
-         AND confidence >= $2
          -- RM-24 : fenêtre de calcul de 5 minutes.
          AND window_end - window_start = interval '5 minutes'
-         -- Les agrégats simulés ont sample_count=0 ; les agrégats réels exigent 5 observations.
-         AND (simulated = true OR sample_count >= 5)
+         -- Les simulations ont une confiance configurée et aucun échantillon ; le seuil statistique
+         -- ne s'applique qu'aux mesures réelles.
+         AND (simulated = true OR (confidence >= $2 AND sample_count >= 5))
        ORDER BY segment_id, direction, simulated ASC, window_start DESC
      )
 SELECT t.segment_id, t.direction, t.mean_speed_kph, t.confidence, t.simulated, t.state, s.free_flow_kph,
@@ -41,8 +41,7 @@ FROM r, latest t
 JOIN road_segments s ON s.id = t.segment_id
 CROSS JOIN LATERAL (SELECT ST_LineLocatePoint(r.g, ST_LineInterpolatePoint(s.geom, 0.5)) AS f) l
 WHERE ST_DWithin(s.geom::geography, r.g::geography, 12)
-  AND ST_DWithin(ST_StartPoint(s.geom)::geography, r.g::geography, 20)
-  AND ST_DWithin(ST_EndPoint(s.geom)::geography, r.g::geography, 20)`;
+  AND ST_DWithin(ST_LineInterpolatePoint(s.geom, 0.5)::geography, r.g::geography, 20)`;
 
 const PROFILE_SQL = `
 WITH r AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS g)

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
-import { AppText } from "@/src/core/ui";
+import { AppButton, AppText } from "@/src/core/ui";
 import { useTheme } from "@/src/core/theme";
 import type { Coordinate, Incident, TrafficSegment } from "@/src/core/api";
+import { useMapPreferences } from "@/src/feature/map/map-preferences";
 
 export type MapVariant =
   | "city"
@@ -32,19 +33,29 @@ export type MapProviderProps = {
   zoom?: number;
   recenterKey?: number;
   route?: [number, number][];
+  routeOptions?: { id: string; coordinates: [number, number][] }[];
+  selectedRouteId?: string;
+  positionAccuracyMeters?: number | null;
   traffic?: TrafficSegment[];
   incidents?: Incident[];
   onMapPress?: (coordinate: Coordinate) => void;
+  onTrafficPress?: (segmentId: string) => void;
+  onIncidentPress?: (incidentId: string) => void;
+  onRoutePress?: (routeId: string) => void;
 };
 
 const CITY_CENTER: Coordinate = { lat: -18.8792, lon: 47.5079 };
-const MAP_STYLE_URL = process.env.EXPO_PUBLIC_MAP_STYLE_URL?.trim()
-  || "https://tiles.openfreemap.org/styles/positron";
+const MAP_STYLE_OVERRIDE = process.env.EXPO_PUBLIC_MAP_STYLE_URL?.trim();
+const MAP_STYLE_LIGHT = "https://tiles.openfreemap.org/styles/liberty";
+const MAP_STYLE_DARK = "https://tiles.openfreemap.org/styles/dark";
 const EMPTY_FEATURE_COLLECTION = { type: "FeatureCollection", features: [] };
 
 type MapMessage =
   | { type: "mapReady" }
   | { type: "mapPress"; lat: number; lon: number }
+  | { type: "trafficPress"; segmentId: string }
+  | { type: "incidentPress"; incidentId: string }
+  | { type: "routePress"; routeId: string }
   | { type: "mapError" };
 
 type MapWebViewHandle = { injectJavaScript: (script: string) => void };
@@ -53,13 +64,17 @@ function escapeScriptJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
-function buildMapHtml(styleUrl: string): string {
+function buildMapHtml(styleUrl: string, is3d: boolean): string {
   const style = escapeScriptJson(styleUrl);
+  const cameraPitch = is3d ? 55 : 0;
   const initialData = escapeScriptJson({
     center: CITY_CENTER,
     zoom: 14,
     recenterKey: 0,
     route: [],
+    routeOptions: [],
+    selectedRouteId: null,
+    positionAccuracyMeters: null,
     traffic: [],
     incidents: [],
     showPin: false,
@@ -69,6 +84,8 @@ function buildMapHtml(styleUrl: string): string {
       trafficDense: "#d93636",
       trafficUnknown: "#89938f",
       primary: "#138b6a",
+      routeAlternative: "#7E8995",
+      surface: "#FFFFFF",
       danger: "#e84e55",
       warning: "#ed8a24",
     },
@@ -98,12 +115,14 @@ function buildMapHtml(styleUrl: string): string {
       }
       const maplibregl = window.maplibregl;
       const styleUrl = ${style};
+      const cameraPitch = ${cameraPitch};
       const initial = ${initialData};
       let ready = false;
       let map;
       let requestedCenter = initial.center;
       let requestedZoom = initial.zoom;
       let requestedRecenterKey = initial.recenterKey;
+      let routeViewKey = '';
       const sourceData = function (features) {
         return { type: 'FeatureCollection', features: features };
       };
@@ -117,23 +136,63 @@ function buildMapHtml(styleUrl: string): string {
       const updateMapData = function (data) {
         if (!ready || !map) return;
         const colors = data.palette;
-        const traffic = data.traffic
+        const trafficBySegment = new Map();
+        const trafficSeverity = { INCONNU: 0, FLUIDE: 1, RALENTI: 2, CONGESTIONNE: 3 };
+        data.traffic
           .filter(function (segment) {
             return segment.geometry
               && segment.geometry.coordinates
               && segment.geometry.coordinates.length
               && Date.parse(segment.validUntil) > Date.now();
           })
+          .forEach(function (segment) {
+            const existing = trafficBySegment.get(segment.segmentId);
+            if (!existing || trafficSeverity[segment.state] > trafficSeverity[existing.state]) {
+              trafficBySegment.set(segment.segmentId, segment);
+            }
+          });
+        const traffic = Array.from(trafficBySegment.values())
           .map(function (segment) {
             return {
               type: 'Feature',
               id: segment.segmentId,
-              properties: { state: segment.state },
+              properties: { segmentId: segment.segmentId, state: segment.state },
               geometry: segment.geometry
             };
           });
-        const route = data.route.length > 1
-          ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: data.route } }]
+        const routes = data.routeOptions.length
+          ? data.routeOptions
+          : data.route.length > 1
+            ? [{ id: 'active', coordinates: data.route }]
+            : [];
+        const usableRoutes = routes.filter(function (item) {
+          return Array.isArray(item.coordinates)
+            && item.coordinates.length > 1
+            && item.coordinates.every(function (coordinate) {
+              return Number.isFinite(coordinate[0])
+                && Number.isFinite(coordinate[1])
+                && coordinate[0] >= -180
+                && coordinate[0] <= 180
+                && coordinate[1] >= -90
+                && coordinate[1] <= 90;
+            });
+        });
+        const routeFeatures = usableRoutes
+          .map(function (item) {
+            return {
+              type: 'Feature',
+              properties: { routeId: item.id, selected: item.id === data.selectedRouteId || (!data.selectedRouteId && item.id === 'active') },
+              geometry: { type: 'LineString', coordinates: item.coordinates }
+            };
+          });
+        const routePoints = usableRoutes.length
+          ? [
+            pointFeature({ lon: usableRoutes[0].coordinates[0][0], lat: usableRoutes[0].coordinates[0][1] }, { kind: 'start' }),
+            pointFeature({
+              lon: usableRoutes[0].coordinates[usableRoutes[0].coordinates.length - 1][0],
+              lat: usableRoutes[0].coordinates[usableRoutes[0].coordinates.length - 1][1]
+            }, { kind: 'end' })
+          ]
           : [];
         const incidents = data.incidents.map(function (incident) {
           return {
@@ -145,7 +204,8 @@ function buildMapHtml(styleUrl: string): string {
         });
 
         map.getSource('ambotaka-traffic').setData(sourceData(traffic));
-        map.getSource('ambotaka-route').setData(sourceData(route));
+        map.getSource('ambotaka-route').setData(sourceData(routeFeatures));
+        map.getSource('ambotaka-route-points').setData(sourceData(routePoints));
         map.getSource('ambotaka-incidents').setData(sourceData(incidents));
         map.getSource('ambotaka-position').setData(sourceData(data.showPin ? [pointFeature(data.center)] : []));
         map.setPaintProperty('ambotaka-traffic', 'line-color', [
@@ -155,20 +215,41 @@ function buildMapHtml(styleUrl: string): string {
           'FLUIDE', colors.trafficFree,
           colors.trafficUnknown
         ]);
-        map.setPaintProperty('ambotaka-route-line', 'line-color', colors.primary);
+        map.setPaintProperty('ambotaka-traffic-casing', 'line-color', colors.surface);
+        map.setPaintProperty('ambotaka-route-line', 'line-color', [
+          'case', ['get', 'selected'], colors.primary, colors.routeAlternative
+        ]);
+        map.setPaintProperty('ambotaka-route-line', 'line-width', [
+          'case', ['get', 'selected'], 6, 3
+        ]);
         map.setPaintProperty('ambotaka-incidents', 'circle-color', [
           'match', ['get', 'status'], 'CONFIRME', colors.danger, colors.warning
         ]);
+        map.setPaintProperty('ambotaka-route-points', 'circle-stroke-color', colors.surface);
+        map.setPaintProperty('ambotaka-incidents', 'circle-stroke-color', colors.surface);
         map.setPaintProperty('ambotaka-position-marker', 'circle-color', colors.primary);
+        map.setPaintProperty('ambotaka-position-marker', 'circle-radius',
+          data.positionAccuracyMeters !== null && data.positionAccuracyMeters > 100 ? 12 : 9);
 
-        if (requestedZoom !== data.zoom
+        const nextRouteViewKey = usableRoutes.map(function (item) { return item.id; }).join('|');
+        if (usableRoutes.length && nextRouteViewKey !== routeViewKey) {
+          const bounds = new maplibregl.LngLatBounds();
+          usableRoutes.forEach(function (item) {
+            item.coordinates.forEach(function (coordinate) { bounds.extend(coordinate); });
+          });
+          if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 48, maxZoom: 15, pitch: cameraPitch, duration: 500 });
+          routeViewKey = nextRouteViewKey;
+          requestedCenter = data.center;
+          requestedZoom = data.zoom;
+          requestedRecenterKey = data.recenterKey;
+        } else if (requestedZoom !== data.zoom
           || requestedCenter.lat !== data.center.lat
           || requestedCenter.lon !== data.center.lon
           || requestedRecenterKey !== data.recenterKey) {
           requestedCenter = data.center;
           requestedZoom = data.zoom;
           requestedRecenterKey = data.recenterKey;
-          map.easeTo({ center: [data.center.lon, data.center.lat], zoom: data.zoom, duration: 500 });
+          map.easeTo({ center: [data.center.lon, data.center.lat], zoom: data.zoom, pitch: cameraPitch, duration: 500 });
         }
       };
 
@@ -177,7 +258,9 @@ function buildMapHtml(styleUrl: string): string {
           container: 'map',
           style: styleUrl,
           center: [initial.center.lon, initial.center.lat],
-          zoom: initial.zoom,
+          zoom: ${is3d ? "Math.max(initial.zoom, 14.5)" : "initial.zoom"},
+          pitch: cameraPitch,
+          maxPitch: ${is3d ? 70 : 0},
           maxZoom: 19,
           attributionControl: false
         });
@@ -191,6 +274,7 @@ function buildMapHtml(styleUrl: string): string {
         map.once('load', function () {
           map.addSource('ambotaka-traffic', { type: 'geojson', data: ${escapeScriptJson(EMPTY_FEATURE_COLLECTION)} });
           map.addSource('ambotaka-route', { type: 'geojson', data: ${escapeScriptJson(EMPTY_FEATURE_COLLECTION)} });
+          map.addSource('ambotaka-route-points', { type: 'geojson', data: ${escapeScriptJson(EMPTY_FEATURE_COLLECTION)} });
           map.addSource('ambotaka-incidents', { type: 'geojson', data: ${escapeScriptJson(EMPTY_FEATURE_COLLECTION)} });
           map.addSource('ambotaka-position', { type: 'geojson', data: ${escapeScriptJson(EMPTY_FEATURE_COLLECTION)} });
 
@@ -223,7 +307,22 @@ function buildMapHtml(styleUrl: string): string {
             type: 'line',
             source: 'ambotaka-route',
             layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': initial.palette.primary, 'line-width': 6, 'line-opacity': 0.95 }
+            paint: {
+              'line-color': ['case', ['get', 'selected'], initial.palette.primary, '#7E8995'],
+              'line-width': ['case', ['get', 'selected'], 6, 3],
+              'line-opacity': ['case', ['get', 'selected'], 0.98, 0.72]
+            }
+          });
+          map.addLayer({
+            id: 'ambotaka-route-points',
+            type: 'circle',
+            source: 'ambotaka-route-points',
+            paint: {
+              'circle-radius': 7,
+              'circle-color': ['match', ['get', 'kind'], 'start', initial.palette.trafficFree, initial.palette.danger],
+              'circle-stroke-color': '#ffffff',
+              'circle-stroke-width': 2
+            }
           });
           map.addLayer({
             id: 'ambotaka-incidents',
@@ -249,7 +348,19 @@ function buildMapHtml(styleUrl: string): string {
           });
 
           map.on('click', function (event) {
-            post({ type: 'mapPress', lat: event.lngLat.lat, lon: event.lngLat.lng });
+            const features = map.queryRenderedFeatures(event.point, {
+              layers: ['ambotaka-incidents', 'ambotaka-traffic', 'ambotaka-route-line']
+            });
+            const feature = features[0];
+            if (feature && feature.layer.id === 'ambotaka-incidents') {
+              post({ type: 'incidentPress', incidentId: feature.properties.id });
+            } else if (feature && feature.layer.id === 'ambotaka-traffic') {
+              post({ type: 'trafficPress', segmentId: feature.id || feature.properties.segmentId });
+            } else if (feature && feature.layer.id === 'ambotaka-route-line') {
+              post({ type: 'routePress', routeId: feature.properties.routeId });
+            } else {
+              post({ type: 'mapPress', lat: event.lngLat.lat, lon: event.lngLat.lng });
+            }
           });
           map.on('mouseenter', 'ambotaka-incidents', function () { map.getCanvas().style.cursor = 'pointer'; });
           map.on('mouseleave', 'ambotaka-incidents', function () { map.getCanvas().style.cursor = ''; });
@@ -278,20 +389,31 @@ export function OpenFreeMapMapProvider({
   zoom = 14,
   recenterKey = 0,
   route = [],
+  routeOptions = [],
+  selectedRouteId,
+  positionAccuracyMeters = null,
   traffic = [],
   incidents = [],
   onMapPress,
+  onTrafficPress,
+  onIncidentPress,
+  onRoutePress,
 }: MapProviderProps) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
+  const { displayMode } = useMapPreferences();
   const webViewRef = useRef<MapWebViewHandle | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
+  const [mapReloadKey, setMapReloadKey] = useState(0);
   const mapData = useMemo(
     () => ({
       center,
       zoom,
       recenterKey,
       route,
+      routeOptions,
+      selectedRouteId: selectedRouteId ?? (routeOptions.length ? routeOptions[0].id : null),
+      positionAccuracyMeters,
       traffic,
       incidents,
       showPin,
@@ -301,13 +423,17 @@ export function OpenFreeMapMapProvider({
         trafficDense: colors.trafficDense,
         trafficUnknown: colors.trafficUnknown,
         primary: colors.primary,
+        routeAlternative: colors.muted,
+        surface: colors.surface,
         danger: colors.danger,
         warning: colors.warning,
       },
     }),
-    [center, colors, incidents, recenterKey, route, showPin, traffic, zoom],
+    [center, colors, incidents, positionAccuracyMeters, recenterKey, route, routeOptions, selectedRouteId, showPin, traffic, zoom],
   );
-  const html = useMemo(() => buildMapHtml(MAP_STYLE_URL), []);
+  const is3d = displayMode === "3d";
+  const styleUrl = is3d ? MAP_STYLE_LIGHT : MAP_STYLE_OVERRIDE || (isDark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT);
+  const html = useMemo(() => buildMapHtml(styleUrl, is3d), [is3d, styleUrl]);
 
   useEffect(() => {
     if (!mapReady || mapError) return;
@@ -336,6 +462,12 @@ export function OpenFreeMapMapProvider({
       && Number.isFinite(message.lon)
     ) {
       onMapPress?.({ lat: message.lat, lon: message.lon });
+    } else if (message.type === "trafficPress" && message.segmentId) {
+      onTrafficPress?.(message.segmentId);
+    } else if (message.type === "incidentPress" && message.incidentId) {
+      onIncidentPress?.(message.incidentId);
+    } else if (message.type === "routePress" && message.routeId) {
+      onRoutePress?.(message.routeId);
     }
   };
 
@@ -352,10 +484,21 @@ export function OpenFreeMapMapProvider({
         <View style={styles.message}>
           <AppText variant="title">Carte indisponible</AppText>
           <AppText variant="muted">Vérifiez votre connexion pour charger le fond cartographique.</AppText>
+          <AppButton
+            variant="outline"
+            onPress={() => {
+              setMapError(false);
+              setMapReady(false);
+              setMapReloadKey((value) => value + 1);
+            }}
+          >
+            Réessayer
+          </AppButton>
         </View>
       ) : (
         <>
           <WebView
+            key={`${mapReloadKey}-${displayMode}`}
             ref={(instance: MapWebViewHandle | null) => {
               webViewRef.current = instance;
             }}
@@ -364,6 +507,7 @@ export function OpenFreeMapMapProvider({
             javaScriptEnabled
             mixedContentMode="never"
             onError={() => setMapError(true)}
+            onLoadStart={() => setMapReady(false)}
             onMessage={receiveMessage}
             originWhitelist={["about:blank", "https://*"]}
             setSupportMultipleWindows={false}

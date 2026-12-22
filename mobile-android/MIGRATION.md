@@ -107,13 +107,14 @@ Aucun suivi en arrière-plan n'est prévu.
    `historique.css` et `main-app.tsx` sont consolidées sous `src/core/theme` avec
    clair/sombre, couleurs, typographies Inter/Poppins, rayons et espacements.
    Les écrans ne contiendront pas de couleurs littérales.
-4. **Carte réelle** — `OpenFreeMapMapProvider` affiche le style vectoriel
-   OpenFreeMap `positron` avec le bundle classique MapLibre GL JS 4.7.1 dans
-   une WebView Android accélérée matériellement, et superpose trafic, incidents,
-   position et itinéraires. Le bundle classique prend en charge les WebView
-   sans modules ES et les appareils limités à WebGL 1. Le style peut être
-   remplacé avec `EXPO_PUBLIC_MAP_STYLE_URL`. MapLibre et les tuiles OpenFreeMap
-   sont chargés en ligne.
+4. **Carte réelle** — `OpenFreeMapMapProvider` affiche les styles vectoriels
+   OpenFreeMap Positron en thème clair et Dark en thème sombre, avec le bundle
+   classique MapLibre GL JS 4.7.1 dans une WebView Android accélérée
+   matériellement. La carte superpose trafic, incidents, position et
+   itinéraires. Le bundle classique prend en charge les WebView sans modules ES
+   et les appareils limités à WebGL 1. Un style personnalisé défini par
+   `EXPO_PUBLIC_MAP_STYLE_URL` remplace les deux styles. MapLibre et les tuiles
+   OpenFreeMap sont chargés en ligne.
 5. **Routes natives** — les faux changements d'écran via `useState` sont
    remplacés par Expo Router ; l'état local reste réservé aux variantes d'un
    même écran (chargement, erreur, filtres, confirmation).

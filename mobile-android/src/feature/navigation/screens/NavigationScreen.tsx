@@ -2,8 +2,8 @@ import { useCallback, useRef, useState } from "react";
 import * as Crypto from "expo-crypto";
 import * as Location from "expo-location";
 import { useFocusEffect, useRouter } from "expo-router";
-import { Pressable, StyleSheet, View } from "react-native";
-import { IconCornerUpRight, IconCurrentLocation, IconRefresh } from "@tabler/icons-react-native";
+import { Alert, BackHandler, Pressable, StyleSheet, View } from "react-native";
+import { IconArrowUp, IconCornerUpLeft, IconCornerUpRight, IconCurrentLocation, IconRefresh, IconRotateClockwise2 } from "@tabler/icons-react-native";
 import { AppBanner, AppButton, AppCard, AppHeader, AppPill, AppScreen, AppText, ButtonLabel } from "@/src/core/ui";
 import { spacing, typography, useTheme } from "@/src/core/theme";
 import { ApiError, api, type Coordinate, type Recommendation } from "@/src/core/api";
@@ -12,6 +12,7 @@ import { requestForegroundLocation } from "@/src/core/location/foregroundLocatio
 import { OpenFreeMapMapProvider } from "@/src/feature/map/components/MapProvider";
 import { isRecommendationCurrent } from "@/src/feature/navigation/recommendationUtils";
 import { recordNotification } from "@/src/feature/notifications/notificationStore";
+import { useNetworkStatus } from "@/src/core/network/useNetworkStatus";
 
 const OBSERVATION_INTERVAL_MS = 30_000;
 const RECOMMENDATION_INTERVAL_MS = 90_000;
@@ -56,6 +57,7 @@ function formatDuration(seconds: number | null): string {
 export default function NavigationScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const { isOffline } = useNetworkStatus();
   const [trip, setTrip] = useState<ActiveTrip | null>(null);
   const [position, setPosition] = useState<Coordinate | null>(null);
   const [positionAccuracy, setPositionAccuracy] = useState<number | null>(null);
@@ -98,6 +100,17 @@ export default function NavigationScreen() {
         if (active) setBusy(false);
       }
     };
+    const backSubscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      Alert.alert(
+        "Terminer le trajet ?",
+        "La navigation sera arrêtée et le résumé de votre trajet sera enregistré.",
+        [
+          { text: "Continuer", style: "cancel" },
+          { text: "Terminer", style: "destructive", onPress: () => void finish("TERMINE") },
+        ],
+      );
+      return true;
+    });
 
     const onPosition = async (location: Location.LocationObject) => {
       if (!active) return;
@@ -267,6 +280,7 @@ export default function NavigationScreen() {
     void start();
     return () => {
       active = false;
+      backSubscription.remove();
       clearInterval(clock);
       stop();
     };
@@ -277,13 +291,13 @@ export default function NavigationScreen() {
     finished.current = true;
     setBusy(true);
     try {
-      const summary = await finishTrip("INTERROMPU");
+      const summary = await finishTrip("TERMINE");
       if (!summary) {
         setMessage("Aucun trajet actif n’a été trouvé.");
         finished.current = false;
         return;
       }
-      notifyTrip(summary, "INTERROMPU");
+      notifyTrip(summary, "TERMINE");
       router.replace({ pathname: "/trip-summary", params: { tripId: summary.id } });
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "Le trajet n’a pas pu être terminé.");
@@ -291,6 +305,17 @@ export default function NavigationScreen() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const confirmStopNavigation = () => {
+    Alert.alert(
+      "Terminer le trajet ?",
+      "La navigation sera arrêtée et le résumé de votre trajet sera enregistré.",
+      [
+        { text: "Continuer", style: "cancel" },
+        { text: "Terminer", style: "destructive", onPress: () => void stopNavigation() },
+      ],
+    );
   };
 
   const requestLocationAgain = () => {
@@ -316,16 +341,15 @@ export default function NavigationScreen() {
 
   const steps = trip.route.steps ?? [];
   const step = steps[trip.stepIndex];
-  const maneuverDistance = step
-    ? position
-      ? distanceMeters(position, { lat: step.location[1], lon: step.location[0] })
-      : step.distanceMeters
-    : null;
+  const maneuverDistance = step ? step.distanceMeters : null;
   const totalDuration = trip.route.estimatedDurationSeconds ?? trip.route.durationSeconds;
   const elapsedDuration = currentTime === 0
     ? 0
     : Math.max(0, Math.floor((currentTime - Date.parse(trip.startedAt)) / 1000));
   const remainingDuration = Number.isFinite(totalDuration) ? Math.max(0, totalDuration - elapsedDuration) : null;
+  const remainingDistance = trip.route.steps?.length
+    ? trip.route.steps.slice(trip.stepIndex).reduce((total, item) => total + item.distanceMeters, 0)
+    : null;
   const mapCenter = position ?? trip.origin;
   const gpsImprecise = positionAccuracy !== null && positionAccuracy > 100;
   const recommendationIsCurrent = recommendation !== null
@@ -336,11 +360,11 @@ export default function NavigationScreen() {
     : "Données insuffisantes";
 
   return (
-    <AppScreen scroll contentStyle={styles.screen}>
-      <AppHeader title="Navigation" subtitle={`Vers ${trip.destinationName}`} back />
+    <AppScreen style={styles.screen}>
+      <AppHeader title="Navigation" subtitle={`Vers ${trip.destinationName}`} />
       {step ? (
         <View style={[styles.maneuver, { backgroundColor: colors.nightSurface }]}>
-          <IconCornerUpRight size={37} color={colors.nightText} />
+          <ManeuverIcon instruction={step.instruction} color={colors.nightText} />
           <View style={styles.maneuverCopy}>
             <AppText style={[styles.distance, { color: colors.nightText }]}>{formatDistance(maneuverDistance)}</AppText>
             <AppText style={[styles.maneuverTitle, { color: colors.nightText }]}>{step.instruction}</AppText>
@@ -356,7 +380,6 @@ export default function NavigationScreen() {
           route={trip.route.geometry.coordinates}
           variant="navigation"
           showPin={Boolean(position)}
-          height={310}
         />
         <Pressable
           accessibilityRole="button"
@@ -370,13 +393,15 @@ export default function NavigationScreen() {
       {positionError ? (
         <AppBanner title="Suivi GPS indisponible" message={positionError} />
       ) : gpsImprecise ? (
-        <AppBanner tone="warning" title="GPS imprécis" message="Le guidage continue avec une position approximative." />
+        <AppBanner tone="warning" title="GPS imprécis" message="Votre position est imprécise. Le guidage peut être moins fiable." />
+      ) : null}
+      {isOffline ? (
+        <AppBanner title="Connexion indisponible" message="Certaines informations de trafic peuvent ne pas être actualisées." />
       ) : null}
       {message ? <AppBanner tone="warning" title="Information de navigation" message={message} /> : null}
       {recommendationIsCurrent ? (
-        <AppCard>
+        <AppCard style={styles.alternative}>
           <AppPill tone="success">ALTERNATIVE DISPONIBLE</AppPill>
-          <AppText variant="title">Un itinéraire alternatif est proposé</AppText>
           <AppText variant="muted">
             Gain estimé : {formatDuration(recommendation.gainSeconds)} · {formatDistance(recommendation.proposedRoute.distanceMeters)}
           </AppText>
@@ -391,19 +416,15 @@ export default function NavigationScreen() {
       <View style={styles.metrics}>
         <Metric value={formatDuration(remainingDuration ?? null)} label="Temps estimé restant" />
         <Metric value={arrivalTime} label="Heure d’arrivée estimée" />
-        <Metric value={formatDistance(trip.route.distanceMeters)} label="Distance totale" />
-        {positionAccuracy !== null ? <Metric value={`±${Math.round(positionAccuracy)} m`} label="Précision GPS" /> : null}
+        <Metric value={formatDistance(remainingDistance)} label="Distance restante" />
       </View>
       <View style={styles.row}>
         <AppButton variant="outline" onPress={() => router.push("/reroute")}>Options d’itinéraire</AppButton>
-        <AppButton disabled={busy} variant="danger" onPress={() => void stopNavigation()}>
+        <AppButton disabled={busy} variant="danger" onPress={confirmStopNavigation}>
           <ButtonLabel tone="danger">{busy ? "Finalisation…" : "Terminer"}</ButtonLabel>
         </AppButton>
       </View>
       {positionError ? <AppButton variant="outline" onPress={() => void requestLocationAgain()}><View style={styles.buttonRow}><IconRefresh size={16} color={colors.primary} /><AppText style={{ color: colors.primary, fontFamily: typography.semibold }}>Réessayer le GPS</AppText></View></AppButton> : null}
-      <AppButton variant="quiet" onPress={() => router.push("/navigation-interrupted")}>
-        <AppText style={{ color: colors.primary, fontFamily: typography.semibold }}>Navigation interrompue</AppText>
-      </AppButton>
     </AppScreen>
   );
 }
@@ -418,11 +439,21 @@ function Metric({ value, label }: { value: string; label: string }) {
   );
 }
 
+function ManeuverIcon({ instruction, color }: { instruction: string; color: string }) {
+  const normalized = instruction.toLocaleLowerCase("fr");
+  if (normalized.includes("demi-tour") || normalized.includes("faites demi-tour")) {
+    return <IconRotateClockwise2 size={37} color={color} />;
+  }
+  if (normalized.includes("gauche")) return <IconCornerUpLeft size={37} color={color} />;
+  if (normalized.includes("droite")) return <IconCornerUpRight size={37} color={color} />;
+  return <IconArrowUp size={37} color={color} />;
+}
+
 const styles = StyleSheet.create({
-  screen: { gap: spacing.md, padding: spacing.lg },
+  screen: { gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   center: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.xl },
   maneuver: { alignItems: "center", borderRadius: 17, flexDirection: "row", gap: 13, padding: 14 },
-  mapContainer: { position: "relative" },
+  mapContainer: { flex: 1, minHeight: 180, position: "relative" },
   recenter: {
     alignItems: "center",
     borderRadius: 12,
@@ -437,8 +468,9 @@ const styles = StyleSheet.create({
   maneuverCopy: { flex: 1, gap: 1 },
   distance: { fontFamily: typography.display, fontSize: 32, lineHeight: 40 },
   maneuverTitle: { fontFamily: typography.semibold, fontSize: 15 },
-  metrics: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  metric: { borderRadius: 13, flex: 1, gap: 3, minWidth: 100, padding: 10 },
+  alternative: { gap: 4, padding: spacing.sm },
+  metrics: { flexDirection: "row", gap: spacing.xs },
+  metric: { borderRadius: 13, flex: 1, gap: 2, minWidth: 0, padding: 8 },
   row: { flexDirection: "row", gap: spacing.sm },
   buttonRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "center" },
 });

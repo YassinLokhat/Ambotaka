@@ -123,7 +123,7 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
     return {
       tickSeconds: clampInt(dto.tickSeconds ?? p['simulation.tickSeconds'], 10, 3600),
       validityMinutes: clampNumber(dto.validityMinutes ?? p['simulation.validityMinutes'], 1, 120),
-      maxSegments: clampInt(dto.maxSegments ?? p['simulation.maxSegments'], 50, 5000),
+      maxSegments: clampInt(dto.maxSegments ?? p['simulation.maxSegments'], 50, 10_000),
       confidence: clampNumber(p['simulation.confidence'], 0, 1),
       retentionHours: clampNumber(p['simulation.retentionHours'], 1, 24 * 30),
       windowMinutes: clampInt(p['traffic.windowMinutes'], 1, 60),
@@ -262,7 +262,7 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
            $3
          )
        ORDER BY t.segment_id, t.window_start DESC, t.direction ASC
-       LIMIT 5000`,
+       LIMIT 10000`,
       [ANTANANARIVO_CENTRE.lon, ANTANANARIVO_CENTRE.lat, CENTRE_RADIUS_METERS],
     );
     return {
@@ -336,6 +336,11 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
            config = config || jsonb_build_object('stopReason','AUCUN_SEGMENT') WHERE id=$1`, [run.id]);
       return;
     }
+    await this.db.query(
+      `DELETE FROM traffic_statistics
+       WHERE simulated = true AND NOT (segment_id = ANY($1::uuid[]))`,
+      [segments.map((segment) => segment.id)],
+    );
     this.active = {
       runId: run.id, scenario, seed: Number(run.seed), config, segments, ticking: false,
     };
@@ -346,13 +351,13 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
 
   private async loadSegments(config: RunConfig, seed: number): Promise<SimSegment[]> {
     const { rows } = await this.db.query(
-      `SELECT id, oneway, free_flow_kph AS free_flow_kph,
+      `SELECT id, external_id, oneway, free_flow_kph AS free_flow_kph,
               ST_X(ST_LineInterpolatePoint(geom, 0.5)) AS lon,
               ST_Y(ST_LineInterpolatePoint(geom, 0.5)) AS lat,
               degrees(ST_Azimuth(ST_StartPoint(geom), ST_EndPoint(geom))) AS azimuth,
               ST_Length(geom::geography) AS length_m
        FROM road_segments
-       WHERE free_flow_kph IS NOT NULL AND free_flow_kph > 0
+       WHERE free_flow_kph > 0
          AND ST_DWithin(geom::geography,
                ST_SetSRID(ST_MakePoint($1,$2),4326)::geography, $3)`,
       [config.centreLon, config.centreLat, config.radiusMeters]);
@@ -362,10 +367,14 @@ export class SimulationService implements OnModuleInit, OnModuleDestroy {
         const lat = Number(r.lat), lon = Number(r.lon);
         const azimuth = Number(r.azimuth), freeFlowKph = Number(r.free_flow_kph);
         const lengthM = Number(r.length_m);
+        const externalId = String(r.external_id ?? r.id);
+        const corridorParts = /^(.*):(\d+):(\d+)$/.exec(externalId);
         if (![lat, lon, azimuth, freeFlowKph, lengthM].every(Number.isFinite)) return null;
         if (lengthM < 1 || freeFlowKph <= 0) return null;
         return {
           id: r.id,
+          corridorId: corridorParts ? `${corridorParts[1]}:${corridorParts[2]}` : externalId,
+          sequence: corridorParts ? Number(corridorParts[3]) : 0,
           oneway: r.oneway === true,
           freeFlowKph,
           lat,

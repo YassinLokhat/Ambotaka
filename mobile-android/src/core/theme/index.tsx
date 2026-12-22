@@ -15,7 +15,7 @@ const palettes = {
     surface: "#FFFFFF",
     surfaceAlt: "#EEF2F7",
     text: "#1B2430",
-    muted: "#526477",
+    muted: "#737F8F",
     line: "#E3E8EF",
     primary: "#2878F0",
     primarySoft: "#E9F2FF",

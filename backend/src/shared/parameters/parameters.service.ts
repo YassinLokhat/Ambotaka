@@ -23,7 +23,7 @@ export const PARAM_DEFAULTS = {
   'traffic.fluidRatio': 0.7, 'traffic.slowRatio': 0.4, 'traffic.rawRetentionHours': 24, 'traffic.statsRetentionDays': 30,
   // Simulation de démonstration : désactivée par défaut, jamais présentée comme une mesure réelle.
   'simulation.tickSeconds': 60,
-  'simulation.validityMinutes': 15, 'simulation.maxSegments': 1200, 'simulation.confidence': 0.85,
+  'simulation.validityMinutes': 15, 'simulation.maxSegments': 10000, 'simulation.confidence': 0.85,
   'simulation.retentionHours': 48,
   // Profils historiques (RM-25 à RM-31) : calculés uniquement à partir d'agrégats réels.
   'profiles.enabled': 1, 'profiles.windowDays': 30, 'profiles.minSamples': 10,
